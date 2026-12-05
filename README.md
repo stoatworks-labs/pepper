@@ -55,15 +55,15 @@ There's a [user guide](https://stoatworks-labs.com/software/pepper/guide/), also
 
 ## Download
 
-**[v0.1.0](https://github.com/stoatworks-labs/pepper/releases/tag/v0.1.0)** — prebuilt for macOS and Windows. Pick your platform:
+**[v0.1.1](https://github.com/stoatworks-labs/pepper/releases/tag/v0.1.1)** — prebuilt for macOS and Windows. Pick your platform:
 
 <details>
 <summary><b>macOS</b> — Universal (Apple Silicon + Intel)</summary>
 
 | Build | Download | Size |
 | --- | --- | --- |
-| Universal (Apple Silicon + Intel) · .dmg disk image | [`pepper-0.1.0-macos-universal.dmg`](https://github.com/stoatworks-labs/pepper/releases/download/v0.1.0/pepper-0.1.0-macos-universal.dmg) | 486 KB |
-| Universal (Apple Silicon + Intel) · .zip archive | [`pepper-macos-universal.zip`](https://github.com/stoatworks-labs/pepper/releases/latest/download/pepper-macos-universal.zip) | 423 KB |
+| Universal (Apple Silicon + Intel) · .dmg disk image | [`pepper-0.1.1-macos-universal.dmg`](https://github.com/stoatworks-labs/pepper/releases/download/v0.1.1/pepper-0.1.1-macos-universal.dmg) | 579 KB |
+| Universal (Apple Silicon + Intel) · .zip archive | [`pepper-macos-universal.zip`](https://github.com/stoatworks-labs/pepper/releases/latest/download/pepper-macos-universal.zip) | 504 KB |
 
 </details>
 
@@ -72,8 +72,8 @@ There's a [user guide](https://stoatworks-labs.com/software/pepper/guide/), also
 
 | Build | Download | Size |
 | --- | --- | --- |
-| x64 · .exe installer | [`pepper-0.1.0-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/pepper/releases/download/v0.1.0/pepper-0.1.0-windows-x86_64-setup.exe) | 272 KB |
-| x64 · .zip archive | [`pepper-windows-x86_64.zip`](https://github.com/stoatworks-labs/pepper/releases/latest/download/pepper-windows-x86_64.zip) | 241 KB |
+| x64 · .exe installer | [`pepper-0.1.1-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/pepper/releases/download/v0.1.1/pepper-0.1.1-windows-x86_64-setup.exe) | 320 KB |
+| x64 · .zip archive | [`pepper-windows-x86_64.zip`](https://github.com/stoatworks-labs/pepper/releases/latest/download/pepper-windows-x86_64.zip) | 268 KB |
 
 </details>
 
