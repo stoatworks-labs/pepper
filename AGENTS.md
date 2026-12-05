@@ -10,13 +10,20 @@ built with CMake into two universal macOS `.bundle`s. MIT.
 | the pane, the foil and the pyramid, seen | `PG01` | `SW Pepper` | `Pepper.bundle` | **mixer**, 2 inputs |
 | the cross layout a real pyramid is fed | `PG02` | `SW Pepper Feed` | `PepperFeed.bundle` | effect, 1 input |
 
-**Status, 2026-11-02:** v0.1.0, released on Allan's go-ahead ("Yes, release
-Pepper"), public at https://github.com/stoatworks-labs/pepper.
+**Status:** v0.1.0 released 2026-11-02 on Allan's go-ahead ("Yes, release
+Pepper"), public at https://github.com/stoatworks-labs/pepper. **v0.1.1**
+(next) adds five Arena-native presets for SW Pepper Feed ("Arena-native
+presets", below) and the fixes under "Resolume's habits, found for v0.1.1" in
+the traps: premultiplied alpha, the repeat guard and the clock hand-over,
+`HostGLState`, constructors that leave the log alone.
 
-- It has **never been loaded into Resolume on macOS**. On Windows, a CI build
-  was loaded into Resolume Arena 7.27.1 on win-lab (software rendering, no
-  GPU): the Feed passed the fleet's Arena gate twice, and the mixer was probed
-  by hand ("What Pepper showed in Arena").
+- **On macOS Resolume has only driven SW Pepper Feed, through its REST API**
+  (v0.1.1 in Arena 7.29: loaded, every preset listed, recalled exactly and
+  drawn as a still). The mixer has not been driven in Arena on macOS. On
+  Windows, a CI build of v0.1.0 was loaded into Resolume Arena 7.27.1 on
+  win-lab (software rendering, no GPU): the Feed passed the fleet's Arena gate
+  twice, and the mixer was probed by hand ("What Pepper showed in Arena").
+  v0.1.1 on Windows: WINDOWS_PENDING.
 - It started in tranche four, from IDEAS.md. The spec is
   `~/Projects/resolume/specs/SPEC-pepper.md`.
 
@@ -107,6 +114,15 @@ None of it is a separate effect. The spec has the geometry in full, and
   - The scoped bindings are declared interleaved — activate(0), bind(0),
     activate(1), bind(1) — because each one clears to 0 on exit rather than
     restoring.
+- **`HostGLState` (`source/GLState.h`, the fleet's) wraps InitGL,
+  ProcessOpenGL and DeInitGL in both plugins** (v0.1.1). It saves the host's
+  viewport, clear colour, blend (enable, functions, equations), depth, cull
+  and scissor, program, vertex array, array and unpack buffers, both
+  framebuffers, the unpack layout, the active unit and units 0 to 2; it sets
+  blend, depth, scissor and cull off, no unpack buffer and the default unpack
+  layout for the draw; and it puts everything back on every return. Declare
+  it **before** any `Scoped*`, so it is destroyed after them and has the last
+  word. `kFaultLeaveBound` switches it off.
 - **Guards** return `FF_FAIL` for each of these:
   - a null array;
   - fewer than two inputs;
@@ -124,7 +140,19 @@ None of it is a separate effect. The spec has the geometry in full, and
 - **The clock** is relay's `Timing.h`:
   - `SetTime` arrives in ms in Arena; the unit is settled by voting;
   - the epoch is the first reading;
-  - a host that never calls `SetTime` gets a steady clock.
+  - a host that never calls `SetTime` gets a steady clock;
+  - **the repeat guard** (v0.1.1, the fleet's): a draw whose host time moved
+    by less than `kRepeatSeconds` (0.0005 s, in the host's raw unit until the
+    unit is known) and not backwards returns the last result, and the vote's
+    readings stay where the instant's first draw left them, for up to
+    `kMaxRepeats` (8) in a row; more is a stopped host clock, and every draw
+    counts again;
+  - **the hand-over** (v0.1.1): until the unit is settled the clock runs on
+    the wall. On the frame it settles, the epoch moves by the difference of
+    the two clocks' starting points (`epoch_ += seconds − wallElapsed`), so
+    that frame steps by the wall's own step. It used to step across the two,
+    about 88,000 s on Resolume's clock, and the ripple jumped once.
+  - The Feed has no clock.
 - **The shader is a small ray tree.** Per pixel, four rotated-grid subsamples
   each trace a camera ray **backwards from the eye** through an explicit stack:
   16 deep, at most 64 rays.
@@ -168,8 +196,18 @@ None of it is a separate effect. The spec has the geometry in full, and
   - The consequence, decided: the stage is **what the camera sees**. Distance,
     Elevation and Azimuth move the glass, the screen and the ghost, not the
     stage picture.
-- **Output alpha:** `A = max(α_dest, max(shown))` and rgb = shown / A. That is
-  opaque wherever the stage is, and over black it is exactly the shown signal.
+- **Alpha is premultiplied, in and out** (v0.1.1). Resolume hands every FFGL
+  input premultiplied (a mixer's Dest measured on carousel), so Dest, Src and
+  the Feed's input are each the picture over black **as they come**: never
+  multiplied by alpha again (v0.1.0 did, and a keyed edge went dark;
+  `kFaultStraightAlpha`).
+- **Output alpha:** `A = max(α_dest, max(shown))`, written premultiplied as
+  **(shown, A)**: every channel is at most A. That is opaque wherever the
+  stage is, and over black it is exactly the shown signal. v0.1.0 wrote
+  straight colour, rgb = shown / A, which a premultiplied pipeline brightens to
+  full white over transparency. The output convention follows the fleet's
+  other mixers (wipe, lenticular); **what Arena expects of a mixer's output
+  has not been measured.**
   The Feed is opaque everywhere, black outside the arms.
 
 ## Every number in the harness
@@ -194,6 +232,22 @@ double-precision model in `tools/pgtest/Harness.h`:
   parameters back through `Controls.h`. They are never fed `SetupForTest()`,
   which would follow a fault instead of catching it.
 
+**Inputs are premultiplied on the way in** (v0.1.1): the cards are drawn in
+straight colour and `upload()` premultiplies them to the byte, as Resolume
+hands them. `--pipe` frames (stdin's Dest, `--pipe-src`'s Src) are taken as
+premultiplied already and go in raw (`UploadDestRaw`/`UploadSrcRaw`); its
+output is premultiplied too.
+
+**Two options change how any check drives the plugin** (v0.1.1), and nothing
+a check asserts: `--repeat N` draws every frame N times at one host time, as
+Resolume draws an instant for the preview, the output and the thumbnails, and
+`--host-clock s|ms` (default `s`) picks how the mixer is sent time. Under `ms`
+it is Resolume's: milliseconds from `kHostOriginMs` (88,113,550, Arena 7.29 on
+a Mac a minute after launch), the unit left to the vote, and the vote's wall
+clock fed the frame's own seconds through `SetWallClockForTest`, each repeat
+`kRepeatWallStep` (4 ms) later. The harness renders far faster than real
+time, so against the real wall the vote would never agree.
+
 ### The tolerance-source list
 
 | Check | The number | Where it comes from |
@@ -213,7 +267,7 @@ double-precision model in `tools/pgtest/Harness.h`:
 | `--geometry` keystone | the ratio's own propagated dot tolerances | The four corners' tolerances, carried through the ratio of top to bottom width. |
 | `--ripple` Dest marker | **0.01 px** | An argued margin: the marker's centroid can move only as T varies across it, which is smooth and a fraction of a percent of its light. Measured 0.0002–0.0004 px. |
 | `--ripple` spectrum | ≥ 4 of 6 modes found; the strongest within a bin of a mode; nothing else ≥ 5 % | 256 frames at 8 fps is 1/32 Hz a bin. The closest modes (1.708, 1.811 Hz) are three bins apart, and the Hann window's sidelobes are under 3 %. |
-| `--opacity` | **0 bytes, 0 floats** at Opacity 0; `kLightTol` for linearity | Opacity multiplies the source's gain and nothing else, Prune included (above). |
+| `--opacity` | **0 bytes, 0 floats** at Opacity 0 on a GPU; on the software renderer 0 bytes and floats within `kSoftwareFloatNoise`; `kLightTol` for linearity | Opacity multiplies the source's gain and nothing else, Prune included (above). `kSoftwareFloatNoise` is `kLightBound`, 2.3e-5: Apple's software renderer is not bit-identical from one plugin instance to another (see the traps). |
 | `--feed` dots | **0.375 px** | As for the dots above, in the feed's own pixels. The arms are axis-aligned at four sides, so there is no projective shift. |
 | `--feed` mixer agreement | the feed's 0.375 px, seen through the mixer's camera | The mixer's pyramid screen from 60° up, against the feed's **measured** points, not its predicted ones. |
 | `--fresnel` per channel | as above, for each of red, green and blue at its own index | Each channel's null sits where atan n for that channel puts it: 4 px apart, red to blue, for PET at 640×360. |
@@ -224,6 +278,10 @@ double-precision model in `tools/pgtest/Harness.h`:
 | `--falloff` | `kLightTol` | The film's R × cos^p off the screen's normal, with p from the Viewing Angle through `Controls.h`. |
 | `--polarised` | `kLightTol` | An 80×45 grid of pixels over the frame, against the 3D tracer, for None, Horizontal, Vertical, 45 and 135. A pixel is skipped, and counted, when a subsample passes within 1e-4 rig sizes (about 0.05 px) of a face's edge, or an image's weight is within 1e-4 of the prune: float and double may disagree there. |
 | `--mixer` units | **0** | Texture units 0, 1 and 2 bound to nothing, unit 0 active. |
+| `--alpha` (v0.1.1) | `kLightTol` | A card keyed in four bands (alpha 0, 64, 128, 255, each band a different straight colour, so a second multiplication shows in all but the opaque one), fed premultiplied, against the same card over black (its premultiplied bytes, opaque): through the Feed, as the mixer's Src and as its Dest. The mixer's output: no channel over alpha, and alpha = max(Dest's alpha, the brightest channel). At least 100 pixels of ghost over the clear band must be seen. Measured worst 0, and 3e-8 on the alpha. |
+| `--handover` (v0.1.1) | the unit settled on ms; every step 1/60 s within **1e-6 s**; repeats **0 bytes**; the three-times run the once run, seconds exactly and pictures within **one level** | 24 frames at 60 fps, `--host-clock ms`, Ripple and Ripple Speed at 1 so the foil's phase shows. 1e-6 s is a stated margin, not a derived bound (measured 1.84e-11). The level is two plugin instances on the software renderer (the traps); on the GPU it is 0. At 320×180 only. |
+| `--glstate` (v0.1.1) | **0** items changed; **0** bytes between the dirty and the default host's pictures | Both plugins through InitGL, four draws (the mixer with a coat whose thickness changes every frame, so the table is uploaded under the host's unpack state) and DeInitGL, on a default host and on a dirty one: a program, a vertex array, array and unpack buffers, a texture on all 16 units, unit 2 active, blend and scissor on with their own function and box, a clear colour, a read framebuffer, an unpack layout of its own. |
+| `--construct` (v0.1.1) | each first constructor under **1 ms**; no log folder until InitGL | A shell's fork and exec is several ms; the parameter table is µs. `PEPPER_LOG_DIR` under a path with a quote and a space. Must be the first construction in the process, so it runs alone. Measured 17 µs (mixer) and 2 µs (Feed). |
 | `--bench` | not asserted | There is no threshold worth asserting on a shared machine. |
 
 **Negative controls live in the shipping class.**
@@ -254,7 +312,10 @@ real `rig::Build`:
 | `kFaultFalloffOff` | `--falloff` | Every screen Lambertian, whatever Viewing Angle says. Fails 2. |
 | `kFaultAboveAsBelow` | `--geometry`, `--pyramid`, `--feed` | Screen Above with Below's picture maps and feed (CPU). Fails 1, 9 and 5. |
 | `kFaultClockwise` | `--fresnel` | The polarisation angle taken clockwise: 45 and 135 swapped (CPU). Fails 2. |
-| `kFaultLeaveBound` | `--mixer` | The coat's table left bound on unit 2, and unit 2 left active (CPU). Fails 1. |
+| `kFaultLeaveBound` | `--mixer`, `--glstate` | The coat's table left bound on unit 2, and unit 2 left active (CPU); from v0.1.1 it also switches off `HostGLState` in both plugins, the plugin as v0.1.0 shipped it. Fails 1 and 4. |
+| `kFaultRepeatAdvance` (bit 20, v0.1.1) | `--handover` | The clock steps on every draw, a repeat of the same instant too (CPU). Fails 1. |
+| `kFaultCrossClock` (bit 21, v0.1.1) | `--handover` | The wall-to-host hand-over stepped across the two clocks (CPU). Fails 1. |
+| `kFaultStraightAlpha` (bit 22, v0.1.1) | `--alpha` | Inputs multiplied by alpha again and the output straight (v0.1.0). Fails 5. |
 
 ### Would this hold on another rasteriser, at another raster?
 
@@ -277,6 +338,10 @@ real `rig::Build`:
   of tolerance, against 0.06 at 640×360. Smaller dots, same bound.
 - **`--ripple`**: no raster dependence in the frequencies. The ghost's swing
   halves with the raster (7.7 to 3.8 px), and its floor, 0.5 px, is under both.
+- **v0.1.1's checks**: `--alpha` and `--glstate` run at both rasters;
+  `--handover` at 320×180 (the clock is raster-free; the picture is only
+  compared with itself); `--construct` draws nothing. State restoration is
+  API, not raster.
 - Two rasterisers have run all of it: this Mac's GPU and Apple's software
   renderer, at both rasters. llvmpipe and other GPUs have not.
 
@@ -292,8 +357,10 @@ refraction.
   bytes.
 
 **`tools/mutate.sh`** copies the tree once and builds arm64-only. Then, for
-each of **22** one-character mutants, it recompiles the one file and runs the
-named check. **22 of 22 are caught:**
+each of **25** one-character mutants, it recompiles the one file and runs the
+named check. **25 of 25 are caught** (v0.1.1; v0.1.0 had 22, and its unit-2
+mutant, `+ 1` → `+ 2` on the `glActiveTexture` after the coat's table, is gone,
+replaced by four):
 
 | Mutant | Check that catches it |
 |---|---|
@@ -317,7 +384,10 @@ named check. **22 of 22 are caught:**
 | Airy's denominator for s with the echo signed wrong (C++, `Coating.cpp`) | `--coating` |
 | the coat seen from inside without r' = −r (C++, `Coating.cpp`) | `--coating` |
 | Src's MaxUV square, `maxSrc.t` → `maxSrc.s` (C++) | `--mixer` |
-| unit 2 left active after the coat's table is unbound, `+ 1` → `+ 2` (C++) | `--mixer` |
+| the host's texture on unit 0 never put back, `unit >= 0` → `unit >= 1` (C++, `GLState.h`) | `--glstate` |
+| every real frame taken for a repeat and every repeat for a frame, `<` → `>` (C++, `Timing.cpp`) | `--handover` |
+| the hand-over's epoch moved the wrong way, `+=` → `-=` (C++, `Timing.cpp`) | `--handover` |
+| the Feed's premultiplied input multiplied by alpha again, `!=` → `==` (GLSL) | `--alpha` |
 | Opacity dividing the source's light (C++) | `--opacity` |
 
 **A blind spot, measured.** Q's turn into a new face's s and p has two
@@ -407,8 +477,9 @@ times the tolerance. Three sides passed.
 - The Dest marker now sits beside the ghost dot, and each frame is scissored to
   the two measurement windows. Fragments inside are shaded exactly as before.
 - 36 s.
-- `verify.sh` still takes minutes, most of them `--fresnel` (bisection) and
-  `--additive` on the software renderer.
+- `verify.sh` still takes a while: about an hour by v0.1.1, most of it the
+  software renderer (`--fresnel`'s bisection and `--additive` among the
+  slowest).
 
 **The thick coated pane was off by 2–7e-5, which looked like a model error.**
 
@@ -448,6 +519,69 @@ swept with Coating = Aluminium.
 the plugin one input. That makes it a useful assertion: the mixer must
 **refuse** it (`FF_FAIL` on frame 0). The Feed is selftested normally.
 
+### Resolume's habits, found for v0.1.1
+
+Each was a real defect, and each has a check that fails on v0.1.0's code.
+
+**Every input was multiplied by alpha a second time, and the mixer wrote
+straight colour.** Resolume hands every FFGL input premultiplied (a mixer's
+Dest measured on carousel). The Feed and the mixer's screen and stage took
+`rgb × a` as the picture over black, so a keyed or soft edge went dark; and
+the output was rgb = shown / A, which a premultiplied compositor brightens to
+full white over transparency. **Inputs are taken as they come and the output
+is (shown, A)** (`Shaders.cpp`). `--alpha` caught v0.1.0 out by 0.23 in the
+Feed, 0.04 in the screen and 1.0 in the stage and its alpha. The output
+convention is the fleet's (wipe, lenticular), **not measured in Arena**.
+
+**A repeat draw moved the clock until the unit was settled.** Resolume draws
+each instant two or more times at one SetTime. Until the vote settles the
+clock runs on the wall, which moves between those draws, so the preview's
+foil and the output's disagreed: 58,300 bytes differed in `--handover`. **The
+repeat guard is in `Clock::Tick`, before the vote** (above, `kRepeatSeconds`,
+`kMaxRepeats`).
+
+**The hand-over stepped across the two clocks.** On the frame the vote
+settled, `seconds` switched from wall-elapsed to host time, but the epoch was
+still the wall's first reading, so that frame stepped by the host's origin:
+88,100 s in `--handover`, and the ripple jumped once. **The epoch moves by the
+difference of the two clocks' starting points on that frame.** The harness's
+own declared seconds never ran the vote at all, which is why nothing saw it:
+`--host-clock ms` exists for that.
+
+**The host's GL state was left as the draw left it.** The `Scoped*` helpers
+reset to 0. On a dirty host, InitGL left the mixer's vertex array, array
+buffer and unit 2 changed, and each draw its program, active unit and units 0
+and 1 (7 items; the Feed 5); and the host's blend, scissor and unpack layout
+reached the draw, so the dirty host's picture differed (920,852 bytes at
+640×360). **`HostGLState` wraps InitGL, ProcessOpenGL and DeInitGL.**
+
+**The constructors made the log folder.** Each called `diag::init()`, which
+made the folder and wrote the build line on the process's first instance
+(451 µs for the first mixer, and a folder on disk before InitGL). Arena 7.29
+deinitialises one instance on another thread while it instantiates the next,
+and deletes the SDK's prototype mid-instantiateGL behind a slow constructor.
+**Never call `diag::init` from a constructor**: InitGL calls it, and any line
+logged first opens the log the same way. `--construct` now measures 17 µs and
+2 µs. The one thing a constructor still does that may touch the disk is the
+Feed's `installBundled` (the presets), only inside Arena or Avenue, and its
+logger (`presetLog`) calls `diag::init` itself so the line isn't lost. Don't
+write that the constructors touch no disk.
+
+**Apple's software renderer is not bit-identical from one plugin instance to
+another.** `--opacity`'s float half compares two instances' pictures; at
+640×360 239 to 1,425 floats differ by up to 1.79e-7, on v0.1.0's code too (the
+GPU: none). The float half allows `kSoftwareFloatNoise` (= `kLightBound`,
+2.3e-5) **on the software renderer only**; the 8-bit half and the GPU stay
+exact. `--handover` compares two instances too, and allows one level.
+
+**macOS make compares timestamps to the second.** When swapping source files
+in to test old code against a new check, delete the `.o` (or touch the file a
+second later), or make builds nothing and the old run is the new code.
+
+**The software suites take about an hour.** `verify.sh` runs every suite again
+on Apple's software renderer. Run single suites with `PGTEST_RENDERER=software` while
+working.
+
 ---
 
 ## Shape of the code
@@ -462,8 +596,12 @@ the plugin one input. That makes it a useful assertion: the mixer must
 | `source/Controls.{h,cpp}` | every host 0..1 ↔ physical mapping, the sheets' and coats' indices per channel, option names |
 | `source/Coating.{h,cpp}` | the coat: one layer's Airy sum, in double, and the table the shader reads |
 | `source/Shaders.{h,cpp}` | `kVersion`, `kVertex`, `kCommon` (sRGB, the feed lookup, fault bits), `kFeedFragment`, `kPepperFragment` (three adjacent raw strings — MSVC's 16 KB literal cap) |
-| `source/Timing.{h,cpp}` | relay's host clock |
-| `source/Diag.{h,cpp}` | the log, `~/Library/Logs/pepper/`, or `PEPPER_LOG_DIR` |
+| `source/Timing.{h,cpp}` | relay's host clock; from v0.1.1 the repeat guard, the hand-over, and `SetWallForTest` for `--host-clock ms` |
+| `source/GLState.h` | `HostGLState`: the host's GL state saved and put back around InitGL, ProcessOpenGL and DeInitGL, both plugins (v0.1.1) |
+| `source/ArenaPresets.{h,cpp}` | the fleet kit's preset installer, vendored: Resolume's preset folder, once per process, only inside Arena or Avenue; called from the Feed's constructor (v0.1.1) |
+| `presets/arena.json` | the five Arena presets for SW Pepper Feed, written by hand (there is no Preset control) |
+| `presets/arena/`, `presets/arena-schema.json` | the preset XML, built by the kit from `arena.json`, committed and compiled in by `cmake/ArenaPresets.cmake` (`arena_presets_embed(pepper_core … PG02)`); the control list harvested from Arena 7.29 |
+| `source/Diag.{h,cpp}` | the log, `~/Library/Logs/pepper/`, or `PEPPER_LOG_DIR`; the folder (mkdir(2)) and file opened by InitGL or the first line logged, never by a constructor |
 | `source/StoatworksAbout*.h` | the About block (generated by the backend's `sync-about.py`) |
 | `tools/pgtest/` | the harness: `Harness.h` (rigs, cards, the optical model, measurement) and `main.cpp` (the checks) |
 | `tools/verify.sh`, `glslc.sh`, `mutate.sh`, `sweep.py`, `figures.py` | see CLAUDE.md |
@@ -594,13 +732,44 @@ These are the README's Status table, from `pgtest`, `tools/mutate.sh`,
 - ad-hoc signing;
 - the Feed rendering in oxbow's selftest.
 
+**Added for v0.1.1** (same machine, December 2026): `tools/verify.sh` green on a
+fresh universal build, 19 suites on the GPU and 18 again on the software
+renderer, the oxbow steps, the "repeat draws" step and the "Arena presets"
+step included.
+
+- **Alpha.** A keyed card is the card over black, worst 0, through the Feed and
+  both of the mixer's inputs; the output is valid premultiplied colour, alpha
+  to 3e-8 (v0.1.0: out by up to 1.0).
+- **Resolume's clock.** The unit settles on frame 4; every frame steps 1/60 s
+  within 1.84e-11 s (v0.1.0: 88,100 s at the hand-over); repeats 0 bytes
+  (v0.1.0: 58,300).
+- **Repeat draws** (verify.sh): 30 frames of a fast foil through `--pipe` at
+  Resolume's clock, drawn once and three times, the same bytes, and the frames
+  a seconds clock films (worst 0); `--ripple --host-clock ms --repeat 3` passes.
+- **GL state.** 0 items changed on either host, 0 bytes between the pictures
+  (v0.1.0: 7 and 5 items; 920,852 bytes).
+- **Constructors.** 17 µs and 2 µs, no folder until InitGL (v0.1.0: 451 µs and
+  a folder).
+- **Mutation.** 25 of 25.
+- **Arena presets.** The compiled-in XML is what `presets/arena.json` says.
+- **In Arena 7.29 on macOS**, through its REST API: SW Pepper Feed loaded, all
+  five presets listed and each recalled exactly (`arena_presets.py check`), and
+  each drawn there as a still on a test picture (`arena_presets.py shots`).
+  None was checked moving. **The mixer was not driven in Arena this round.**
+
 **Assumed, not measured here:**
 
-- **Resolume on macOS, and any picture of the mixer in Resolume.** On Windows,
-  Arena 7.27.1 loads both plugins, offers SW Pepper as a Blend Mode, hides
-  Linear Light and drives Opacity from the fader ("What Pepper showed in
-  Arena"). Nothing has run on macOS Resolume, and no frame of SW Pepper's
-  output in Arena was captured.
+- **The mixer in Resolume on macOS, and any picture of it in Resolume.** On
+  Windows, Arena 7.27.1 loads both plugins (v0.1.0), offers SW Pepper as a
+  Blend Mode, hides Linear Light and drives Opacity from the fader ("What
+  Pepper showed in Arena"). On macOS only the Feed has met Arena (v0.1.1,
+  REST). No frame of SW Pepper's output in Arena was captured. v0.1.1 on
+  Windows: WINDOWS_PENDING.
+- **The v0.1.1 fixes in Resolume.** The repeat guard, the hand-over,
+  `HostGLState`, the alpha and the quiet constructors are proven by the
+  harness against what Arena is known to do, not watched in Arena. **What
+  Arena expects of a mixer's output alpha is assumed** (the fleet's
+  convention); its Dest arriving premultiplied was measured on carousel.
 - **The optics, as stated.** The harness proves that the plugin computes the
   model correctly, not that the model is the world:
   - the indices;
@@ -661,8 +830,16 @@ x64, Mesa llvmpipe 26.2.0, no GPU — on 2026-11-02.
   MaxUV (`--mixer`).
 - **Not established:** no frame of SW Pepper's output in Arena was captured
   (Arena's REST serves no mixer picture), so a correct ghost in Resolume is not
-  claimed; the harness's pictures are. Nothing has run in Resolume on macOS or on
-  a GPU.
+  claimed; the harness's pictures are. Nothing has run in Resolume on a GPU.
+
+**macOS, v0.1.1, Resolume Arena 7.29** (December 2026): SW Pepper Feed only,
+through the preset kit over REST. It loaded; `arena_presets.py check` listed
+all five presets under SW Pepper Feed and recalled each exactly ("all presets
+listed and applied exactly"); `arena_presets.py shots` drew each as a still on
+a test picture into a contact sheet. `arena_presets.py harvest` read the
+control list into `presets/arena-schema.json` (Arena's Opacity, Sides, Centre,
+Mount). Nothing was watched moving, and **SW Pepper, the mixer, was not driven**
+in this round. v0.1.1 on Windows: WINDOWS_PENDING.
 
 ## The browser demo (2026-11-02)
 
@@ -701,6 +878,13 @@ know:
   stage clip is opaque. Opacity is a slider, and the disclosure says Arena binds it to the
   layer fader. Linear Light (parameter 0, hidden in Arena) is shown.
 - **The page's own `differences` list says all of this on the page.** Keep it true.
+- **v0.1.1:** the alpha change is in the shaders, so `demo/shaders.js` was
+  regenerated and the page's two alpha lines rewritten (the kit's clips are
+  premultiplied and are now taken as they come, as in the plugin). The repeat
+  guard and the hand-over are in `Timing.cpp`, which the page never ported (it
+  hands over its own seconds and draws each frame once, so neither can arise);
+  `HostGLState`, the log and the Arena presets are Resolume's side, not the
+  page's. The crosscheck figures below are v0.1.0's and were not re-run.
 
 How it was verified, and how to again (it needs this Mac's GPU and Chrome, so verify.sh does
 not run it):
@@ -727,6 +911,54 @@ not run it):
   frame late 71% and 150 levels, the feed's Centre one step 116 levels out at an arm's edge.
   Other GPUs and browsers are not compared.
 
+## Arena-native presets (v0.1.1)
+
+Five presets for **SW Pepper Feed** in Resolume's own preset menu, written by
+the fleet kit (`~/Projects/infrastructure/stoatworks-backend/resolume-presets/`).
+Each is a pyramid rig and sets Sides, Centre and Mount; Centre is in host units,
+0..1 mapped to 0.1–0.6 of the short side (`kCentreMin`, `kCentreMax`), so 0.4 is
+the default 0.3:
+
+| Preset | Sides | Centre (host → short side) | Mount |
+| --- | --- | --- | --- |
+| Three-Sided | Three | 0.4 → 0.3 | Screen Below |
+| Apex Up | Four | 0.4 → 0.3 | Screen Above |
+| Three-Sided Apex Up | Three | 0.4 → 0.3 | Screen Above |
+| Small Top | Four | 0.1 → 0.15 | Screen Below |
+| Wide Top | Four | 0.8 → 0.5 | Screen Below |
+
+Ledger keyed `PG02`. **The mixer has none: the kit does not do mixers.**
+
+- **There is no Preset control, so every preset is Arena-only and
+  `presets/arena.json` is written by hand.** Edit it, then run
+  `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`,
+  which writes `presets/arena/**.xml`. `cmake/ArenaPresets.cmake`
+  (`arena_presets_embed(pepper_core … PG02)`) compiles that in, so commit both:
+  the build needs nothing but CMake. verify.sh's "Arena presets" step runs the
+  kit's `build . --check` and fails if the XML is stale; it is skipped loudly
+  when the kit is missing (`ARENA_PRESETS_KIT` overrides the path).
+- **Choices are written by option NAME** ("Three", "Screen Above"), looked up in
+  `presets/arena-schema.json`'s stored values, never by position.
+- **`keep` (no preset touches it):** Opacity, which for an effect is Arena's
+  own. The About block is text and buttons: never carried.
+- **Against a running Arena:** `arena_presets.py harvest <worktree>` re-reads the
+  control list into `presets/arena-schema.json` (redo it when a control
+  changes); `check` and `shots` need Arena restarted on the new build, because
+  it reads the preset folder once, at startup.
+- **The install:** the Feed's constructor calls `installBundled` once per
+  process, only inside Arena or Avenue (the mixer's constructor does not). It
+  replaces only a preset it wrote and the user hasn't edited, and never deletes
+  one, so a renamed or dropped preset stays on users' disks: keep the names
+  stable. `STOATWORKS_ARENA_PRESETS=off` stops it. `source/ArenaPresets.{h,cpp}`
+  and `cmake/ArenaPresets.cmake` are vendored by the kit's `sync.sh`: fix the
+  master, never here.
+- Names are file names: Arena drops commas from a listed name, and the kit's
+  `build` refuses one.
+- In Arena 7.29 on macOS all five were listed, recalled exactly and drawn as
+  stills, never watched moving.
+
+---
+
 ## Open questions
 
 - **Does a rotated-copies feed read mirrored in a real pyramid?** The geometry
@@ -736,6 +968,9 @@ not run it):
   dioxide, from published indices. Does a real Musion-style foil reflect what
   either gives at some thickness? A measured reflectance at 45° would pin it.
 - **Haze**: worth the second pass it would take (Not modelled, above)?
+- **What does Arena expect of a mixer's output alpha?** v0.1.1 writes
+  premultiplied, as wipe and lenticular do. A ghost over a transparent layer,
+  with a layer above it, watched in Arena would settle it.
 - **A transition's last frame.** Arena never handed a transition's SW Pepper
   1.0 (0.769 was its last, "What Pepper showed in Arena"), and then the layer
   shows the new clip without the mixer: the stage vanishes in one frame. Fine

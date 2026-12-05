@@ -18,11 +18,15 @@
 > - the foil's wobble peaks at **six of six** membrane mode frequencies,
 >   measured by FFT.
 >
-> See [Status](#status). It has **never been loaded into Resolume on macOS**.
-> On Windows, Resolume Arena 7.27.1 (software rendering, no GPU) loads both
-> plugins, offers SW Pepper as a Blend Mode, hides Linear Light and drives its
-> Opacity from the layer fader, and SW Pepper Feed passes the fleet's Arena
-> gate. Check it in your own rig before trusting it in a show.
+> See [Status](#status). On macOS, Resolume has only driven **SW Pepper Feed**,
+> and only through Arena's REST API: v0.1.1 loads in Arena 7.29, and its five
+> presets are listed, recalled exactly and drawn there as stills on a test
+> picture, never watched moving. The mixer, SW Pepper, hasn't been driven in
+> Arena on macOS. On Windows, v0.1.0 in Resolume Arena 7.27.1 (software
+> rendering, no GPU) loaded both plugins, offered SW Pepper as a Blend Mode,
+> hid Linear Light and drove its Opacity from the layer fader, and SW Pepper
+> Feed passed the fleet's Arena gate; v0.1.1 on Windows: WINDOWS_PENDING.
+> Check it in your own rig before trusting it in a show.
 
 Pepper's ghost — a sheet of glass or foil reflecting a hidden screen over the
 stage behind it — as an FFGL **mixer** for [Resolume](https://resolume.com)
@@ -280,6 +284,34 @@ overhead screen, where each arm's top points inward.</sub>
 **SW Pepper Feed**: Sides, Centre and Mount, with the same mappings as the
 mixer's. Under Screen Above the arms' tops point inward.
 
+## Presets in Resolume's preset menu
+
+From v0.1.1, Resolume's own preset menu (the dropdown at the top of the effect's
+panel) has five presets for **SW Pepper Feed**. The Feed has no Preset control,
+so all five are Arena-only. Each is a pyramid rig, and sets Sides, Centre and
+Mount (Centre below is the fraction of the screen's short side):
+
+- **Three-Sided**: three sides, Centre 0.3 (the default), screen below.
+- **Apex Up**: four sides, Centre 0.3, screen above: a pyramid standing apex up
+  under an overhead screen.
+- **Three-Sided Apex Up**: three sides, Centre 0.3, screen above.
+- **Small Top**: four sides, Centre 0.15, screen below, for a pyramid with a
+  small top.
+- **Wide Top**: four sides, Centre 0.5, screen below, for a wide one.
+
+`presets/arena.json` has the exact names and values (in Resolume's 0..1, where
+Centre's 0..1 is 0.1 to 0.6 of the short side). The mixer, SW Pepper, has no
+presets: Resolume's preset kit doesn't do mixers.
+
+There's nothing to install: the first time Arena or Avenue loads SW Pepper
+Feed, it writes them into `Documents/Resolume Arena/Presets/Video Effects/SW
+Pepper Feed/` (Avenue's own folders in Avenue) before Resolume reads that
+folder. Loaded anywhere but Resolume, it writes nothing. No preset touches
+Arena's own Opacity. Pepper only replaces a preset it wrote and you haven't
+changed: edit one and yours stays, delete one and it stays gone. Delete the `SW
+Pepper Feed` folder to get them all back, or set `STOATWORKS_ARENA_PRESETS=off`
+to stop it writing anything.
+
 ## Browser demo
 
 **<https://pepper-demo.stoatworks-labs.com/>** is SW Pepper, and
@@ -333,25 +365,70 @@ third size.
     ./build/pgtest --pyramid               each face shows the clip the right way round
     ./build/pgtest --feed                  the feed's arms are mirror images, where stated
     ./build/pgtest --mutation              one character of the shipped GLSL fails --double
+    ./build/pgtest --alpha                 a keyed input is that input over black; the output premultiplied
+    ./build/pgtest --handover              Resolume's clock: milliseconds, the unit vote, repeat draws
+    ./build/pgtest --glstate               the host's GL state as each plugin found it
+    ./build/pgtest --construct             the constructors are quick and touch no disk
+    ./build/pgtest --ripple --host-clock ms --repeat 3    any check as Resolume clocks and draws it
     ./build/pgtest --bench                 720p through 4K, pane and pyramid
-    ./build/pgtest --pipe                  raw RGBA frames in, frames out (filming, not a check)
+    ./build/pgtest --pipe                  raw premultiplied RGBA frames in, frames out (filming, not a check)
     python3 tools/sweep.py                 no control of either plugin is silently dead
-    tools/mutate.sh                        twenty-two one-character mutants, each caught
+    tools/mutate.sh                        twenty-five one-character mutants, each caught
     python3 tools/figures.py               the README's pictures, remade
     tools/verify.sh                        all of it, on a fresh universal build
 
-Every numeric check runs at **640×360 and 320×180**, on this Mac's GPU **and**
-on Apple's software renderer. Every check carries a **negative control**: a
-fault switch in the shipped plugin that builds the wrong answer into the real
-shader, and that the check must reject. Every tolerance is derived from
+Every numeric check runs at **640×360 and 320×180** (`--handover` at 320×180
+only), on this Mac's GPU **and** on Apple's software renderer. Every check but
+`--construct` carries a **negative control**: a fault switch in the shipped
+plugin that builds the wrong answer into the real shader, and that the check
+must reject (`--construct` was shown failing against v0.1.0's code instead). Every tolerance is derived from
 something stated rather than from the number this machine printed first.
 [AGENTS.md](AGENTS.md) lists every number and where it comes from.
 
+The presets in Resolume's menu are written by hand in `presets/arena.json`.
+`arena_presets.py build .`, from the fleet's preset kit
+(stoatworks-backend/resolume-presets), turns that into the XML under
+`presets/arena/`, which is committed and compiled into SW Pepper Feed, and
+`tools/verify.sh` checks it is current.
+
 ## Status
 
-**v0.1.0.** Verified by measurement on an Apple M4
-Max, macOS 26.4.1, 2026-11-02, at 640×360 **and** 320×180 unless stated, on
-the GPU and on Apple's software renderer:
+**v0.1.1, and still early days.** v0.1.0 came out on 2 November 2026. v0.1.1
+adds the presets above, and:
+
+- **A ghost over a transparent layer, or a keyed stage, no longer turns bright
+  and fully saturated.** SW Pepper wrote straight colour, which Resolume
+  brightens towards white wherever the picture isn't opaque; it now writes
+  premultiplied colour. Arena hands a mixer its Dest premultiplied (measured on
+  carousel). What Arena expects of a mixer's *output* hasn't been measured; it
+  now matches the fleet's other mixers (wipe, lenticular). Opaque pictures are
+  unchanged.
+- **Keyed or soft-edged clips no longer go dark at their edges**, in SW Pepper's
+  screen and stage and in SW Pepper Feed. Resolume hands every input
+  premultiplied, and the plugins multiplied by alpha a second time.
+- **The foil's ripple no longer jumps** once, a few frames after the mixer
+  starts. For those first frames the clock runs on its own while it works out
+  whether Resolume counts in seconds or milliseconds; the switch used to step
+  across the two clocks (about 88,000 s) and now steps by one frame. In those
+  first frames the preview and the output also agree now: Resolume draws each
+  moment more than once, and each extra draw used to move the foil on.
+- **Both plugins leave Resolume's GL state as they found it.** Before, each
+  frame left Resolume's program, vertex array and texture units cleared, and a
+  host's own blend or upload settings could change the picture.
+- **Adding either plugin no longer opens the log**; it opens when the plugin
+  first draws. Inside Resolume the first SW Pepper Feed still writes the presets
+  when it's created.
+
+**macOS, v0.1.1 in Resolume Arena 7.29**: Resolume has only driven SW Pepper
+Feed, through its REST API. It loads, and every one of the five presets is
+listed under SW Pepper Feed and recalls exactly the values `presets/arena.json`
+asks for, read back through the API. Each was drawn there as a still on a test
+picture; none was watched moving. SW Pepper, the mixer, wasn't driven in Arena
+this round, so the fixes above are proven by the harness, not in Resolume.
+
+Verified by measurement on an Apple M4 Max, macOS 26.4.1 (v0.1.0 on
+2026-11-02; the v0.1.1 rows in early December 2026), at 640×360 **and** 320×180 unless
+stated, on the GPU and on Apple's software renderer:
 
 | Check | Result |
 | --- | --- |
@@ -366,26 +443,42 @@ the GPU and on Apple's software renderer:
 | Polarised pyramid | four and three sides, bare, aluminium and titanium dioxide, apex down and up, elevation 0° to 25°: every polarisation's light within **1e-6** of a separate 3D coherency trace; Horizontal and Vertical differ by up to 0.51 |
 | Geometry | six views (sheet 40° to 55°, elevation to 15°, azimuth to 25°) and three with the screen above: every dot within **0.05** of its tolerance of the mirror image, upright and the right way round; at 45° the ghost is a rectangle (1.0000), at 40° and 50° a keystone of **1.0442 and 0.9605** against 1.0441 and 0.9605; at 40° under an overhead screen **0.9577**, as predicted |
 | Ripple | a Dest marker through the rippling foil moves **0.0002 px**, the ghost of a dot 7.7 px; the dot's track peaks at **6 of 6** mode frequencies and nowhere else above 5 % |
-| Opacity | Opacity 0 is the black-Src picture to the bit, 8-bit and float; the ghost's light is linear in Opacity to **2.3e-7** |
+| Opacity | Opacity 0 is the black-Src picture to the bit, 8-bit and float on the GPU; on the software renderer to the bit in 8 bits and within the float budget (2.3e-5) in float, because that renderer isn't bit-identical from one plugin instance to another (up to 1,425 floats differ by up to 1.79e-7, on v0.1.0 too); the ghost's light is linear in Opacity to **2.3e-7** |
 | Pyramid | apex down and apex up, four sides from azimuth 0, 90, 180, −90 and three from 0, 120, −120: the near face shows the clip the right way round, its dots within **0.08** of tolerance; from 60° up the screen's 12 dots are where they are, each arm mirrored |
 | Feed | below and above, every dot within **0.19 px** of its predicted place (tolerance 0.375), every arm a mirror image (determinant −1), black outside the arms, alpha 255 everywhere; the mixer's own pyramid screen shows the feed's dots where the feed drew them, apex down and apex up |
-| Negative controls | every one fails its check: folded MaxUV, the coat's table left bound, alpha-over, gamma-space add, one surface, r_p with cosines swapped, s and p swapped, one index for every colour, the angle taken clockwise, one pass through the thick pane, the tint once, a symmetric metal coat, an incoherent coat, the falloff ignored, polarisation forgotten at all but the last face, a fixed 45° mirror, a mirrored screen, an overhead screen laid out as a floor one, locked modes, Opacity as a crossfade, rotated arms |
-| Mutation | the shipped `--mutation` (the tint's path from the incidence, not the refraction) fails 3 `--double` assertions; `tools/mutate.sh` catches **22 of 22** one-character mutants across the GLSL and the C++ |
+| Alpha | from v0.1.1: a card keyed in four bands (alpha 0, 64, 128, 255), fed premultiplied as Resolume feeds it, gives what the same card over black gives, **worst 0**, through SW Pepper Feed, as SW Pepper's screen and as its stage; the mixer's output is valid premultiplied colour (no channel over alpha, worst 0) with alpha max(Dest's alpha, the brightest channel) to 3e-8. v0.1.0 was out by 0.23 in the Feed, 0.04 in the screen and 1.0, full scale, in the mixer's stage and its alpha |
+| Resolume's clock | from v0.1.1, `--handover`: milliseconds from 88,113,550, unit undeclared, 24 frames at 60 fps: the clock settles on milliseconds on frame 4 and every frame, the hand-over's included, steps 1/60 s within **1.8e-11 s** (v0.1.0: 88,100 s off on the hand-over's frame); each instant drawn three times, every repeat is its first draw to the byte (v0.1.0: 58,300 bytes differed) |
+| Repeat draws | from v0.1.1, in `verify.sh`: a fast foil filmed through `--pipe` at Resolume's clock, drawn once and three times a frame, is the same bytes, and within a level of what a seconds clock films (worst 0); `--ripple` passes at Resolume's clock with every frame drawn three times |
+| GL state | from v0.1.1, `--glstate`: on a default host and a dirty one (a program, vertex array, array and unpack buffers bound, a texture on all 16 units, unit 2 active, blend and scissor on, a clear colour, a read framebuffer, an unpack layout of its own), both plugins hand back **every item** after InitGL, four draws and DeInitGL, and the dirty host's picture is the default host's to the byte. v0.1.0 changed 7 items (SW Pepper) and 5 (the Feed), and its picture differed |
+| Constructors | from v0.1.1, `--construct`: the first SW Pepper takes 17 µs and the first Feed 2 µs (bound 1 ms), and no log folder exists until InitGL, which makes it through a path with a quote and a space in it (v0.1.0 made the folder in the constructor) |
+| Negative controls | every one fails its check: folded MaxUV, the coat's table left bound and the host's GL state left as the draw left it, alpha-over, gamma-space add, one surface, r_p with cosines swapped, s and p swapped, one index for every colour, the angle taken clockwise, one pass through the thick pane, the tint once, a symmetric metal coat, an incoherent coat, the falloff ignored, polarisation forgotten at all but the last face, a fixed 45° mirror, a mirrored screen, an overhead screen laid out as a floor one, locked modes, Opacity as a crossfade, rotated arms; from v0.1.1, a repeat draw that moves the clock, the hand-over across the two clocks, and inputs taken as straight colour with a straight output |
+| Mutation | the shipped `--mutation` (the tint's path from the incidence, not the refraction) fails 3 `--double` assertions; `tools/mutate.sh` catches **25 of 25** one-character mutants across the GLSL and the C++ |
+| Arena presets | from v0.1.1: the preset XML compiled in is what `presets/arena.json` says (the preset kit's `build . --check`) |
 | No dead controls | all **26** of SW Pepper's controls and all **3** of the feed's change the picture at 480×270 (Coat Thickness under a coat); the rest are the About block |
 | Host metadata | `oxbow probe` reads **SW Pepper / PG01 / mixer / inputs 2..2**, parameter 0 **Linear Light**, and **SW Pepper Feed / PG02 / effect / 1..1**; oxbow's selftest renders the feed and is refused by the mixer (one input) |
-| Render cost | one 30-frame run at shipped defaults (the PET foil, rippling), `glFinish` both sides, on a shared machine with other sessions' checks running: the pane **0.07 / 0.21 / 0.39 ms** a frame at 720p / 1080p / 4K, the pyramid **0.06 / 0.08 / 0.31 ms** — 2.3 % of a 60 fps frame at most. Not asserted; another GPU will differ |
+| Render cost | one 30-frame run at shipped defaults (the PET foil, rippling), `glFinish` both sides, on a shared machine with other sessions' checks running: the pane **0.07 / 0.21 / 0.39 ms** a frame at 720p / 1080p / 4K, the pyramid **0.06 / 0.08 / 0.31 ms** — 2.3 % of a 60 fps frame at most (v0.1.0). v0.1.1's `verify.sh` run: the pane **0.19 / 0.16 / 0.34 ms**, the pyramid **0.08 / 0.19 / 0.35 ms**, 2.1 % at most. Not asserted; another GPU will differ |
 | macOS binary | universal (`x86_64 arm64`), both bundles export `plugMain` and ad-hoc sign |
-| Resolume Arena, Windows | the release workflow's build of 40d3a05 in Arena 7.27.1 on Windows x64, Mesa llvmpipe, no GPU: both plugins load and register (PG01 as a mixer, PG02 as an effect) and their shaders compile; SW Pepper Feed passes the fleet's Arena gate **twice, 9 of 9**, all 4 of its controls moving Arena's picture; SW Pepper, probed over REST, is offered as a Blend Mode and a transition, exposes **30 of 31** parameters (Linear Light hidden), and its Opacity follows the layer fader at 0.2, 0.85, 0.5 and 1.0, read back and logged by the plugin, a REST write to it overridden. [AGENTS.md](AGENTS.md#what-pepper-showed-in-arena) has the logs |
+| Resolume Arena 7.29, macOS, through its REST API | v0.1.1's SW Pepper Feed: loads, all 5 presets in Resolume's menu listed, recalled exactly and drawn as stills on a test picture. SW Pepper was not driven |
+| Resolume Arena, Windows (v0.1.0) | the release workflow's build of 40d3a05 in Arena 7.27.1 on Windows x64, Mesa llvmpipe, no GPU: both plugins load and register (PG01 as a mixer, PG02 as an effect) and their shaders compile; SW Pepper Feed passes the fleet's Arena gate **twice, 9 of 9**, all 4 of its controls moving Arena's picture; SW Pepper, probed over REST, is offered as a Blend Mode and a transition, exposes **30 of 31** parameters (Linear Light hidden), and its Opacity follows the layer fader at 0.2, 0.85, 0.5 and 1.0, read back and logged by the plugin, a REST write to it overridden. [AGENTS.md](AGENTS.md#what-pepper-showed-in-arena) has the logs |
 
-Run `tools/verify.sh` before believing any of it.
+Run `tools/verify.sh` before believing any of it. It takes about an hour, most
+of it the software renderer.
 
 **What is not done.**
 
-- Pepper has **never been loaded into Resolume on macOS**, or on any GPU.
+- **In Resolume on macOS, only SW Pepper Feed has been driven, and only through
+  Arena's REST API** (above): it loads, and its presets list, recall and draw as
+  stills. **SW Pepper, the mixer, has never been driven in Resolume on macOS**,
+  and neither plugin has run in Resolume on a GPU. v0.1.1 on Windows:
+  WINDOWS_PENDING.
 - **No frame of SW Pepper's output in Resolume has been captured.** Arena's REST
   API serves no picture of a mixer, so the Windows probe shows it loading,
   compiling and taking its controls, not drawing the right ghost. The ghost is
   measured in the harness only. SW Pepper Feed's picture was captured there.
+- **What Arena expects of a mixer's output alpha hasn't been measured.** v0.1.1
+  writes premultiplied colour, as the fleet's other mixers do; Arena handing a
+  mixer its Dest premultiplied was measured (on carousel), the other direction
+  wasn't.
 - A layer transition through SW Pepper ramps its Opacity, but Arena never sent
   it 1.0, so a transition ends by cutting from ghost-over-stage to the plain new
   clip. It's meant as a blend mode.

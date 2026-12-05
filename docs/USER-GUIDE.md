@@ -26,7 +26,7 @@ Rendered by the offline harness rather than captured from Resolume. The ghost on
 light: the orange beam behind the figure's legs comes through it, and the stage is
 dimmed to about 0.87 by the foil even where there's no ghost.*
 
-> **Before you rely on this:** this is **v0.1.0**, the first release. The optics are
+> **Before you rely on this:** this is **v0.1.1**, and it's still early days. The optics are
 > measured, not just asserted. An offline harness drives both plugins with real inputs
 > at two sizes, on the GPU and on Apple's software renderer. A black screen adds
 > **exactly nothing**, to the bit. A clear sheet reflects what it doesn't let through,
@@ -37,11 +37,15 @@ dimmed to about 0.87 by the foil even where there's no ghost.*
 > polarised screen through the pyramid's faces matches a separate 3D trace to **1e-6**.
 > The foil's wobble peaks at **six of six** membrane mode frequencies. Every check
 > carries a negative control that fails, and all 29 controls change the picture.
-> It's **never been loaded into Resolume on macOS**. On Windows, in Resolume Arena
-> 7.27.1 on software rendering (no GPU), both plugins load; SW Pepper is offered as
-> a Blend Mode, hides Linear Light, and takes its Opacity from the layer's fader;
-> and SW Pepper Feed passes the fleet's Arena check, every control moving the
-> picture. Nobody has yet captured a frame of SW Pepper's ghost inside Resolume.
+> On macOS, Resolume has only driven **SW Pepper Feed**, through Arena's REST API:
+> v0.1.1 loads in Arena 7.29, and its five presets are listed, each recalls
+> exactly, and each was drawn there as a still on a test picture, never watched
+> moving. SW Pepper, the mixer, hasn't been driven in Arena on macOS. On Windows,
+> in Resolume Arena 7.27.1 on software rendering (no GPU), v0.1.0's plugins both
+> load; SW Pepper is offered as a Blend Mode, hides Linear Light, and takes its
+> Opacity from the layer's fader; and SW Pepper Feed passes the fleet's Arena
+> check, every control moving the picture. v0.1.1 on Windows: WINDOWS_PENDING.
+> Nobody has yet captured a frame of SW Pepper's ghost inside Resolume.
 > **Try it on a spare layer first**, and shout if anything misbehaves.
 >
 > This codebase was created with AI assistance, directed and reviewed by a human
@@ -104,6 +108,18 @@ If you composite ghosts already, you've probably used **Add**. SW Pepper is Add 
 way the glass does it: in linear light, with the stage dimmed by the sheet and the ghost
 scaled by its reflectance at every pixel's angle, instead of both at full strength in
 gamma space.
+
+**Keyed clips and transparent layers.** The hidden screen shows its clip as it would be
+over black: a transparent part of the clip is an unlit part of the screen. A keyed or
+transparent stage is the stage over black, and where it's clear, the ghost carries its
+own transparency, so the layers below show through around it. From v0.1.1 a soft or
+keyed edge keeps its brightness, on the screen, on the stage and in SW Pepper Feed;
+before, each one went dark towards its edge, because Resolume hands every layer over
+already multiplied by its transparency and the plugins multiplied it again. And a
+ghost over a transparent layer no longer turns bright and fully saturated: SW Pepper
+now hands Resolume premultiplied colour, as the fleet's other mixers do. How Arena
+treats a mixer's output transparency hasn't been measured, so if a ghost over a
+transparent layer still looks wrong, it's worth reporting.
 
 ---
 
@@ -227,6 +243,14 @@ product.
 **Ripple** turns the reflected ray by twice the foil's local tilt, so the ghost swims.
 A thin film doesn't bend the light passing through it, so the stage behind stays put.
 
+For the first few frames after it loads, SW Pepper runs the foil on its own steady clock
+while it works out whether the host counts time in seconds or milliseconds, then it
+switches to the host's. From v0.1.1 that switch moves the foil on by exactly one frame.
+Before, it stepped across the two clocks and the ripple jumped once, a few frames in.
+Resolume also draws each frame more than once, for its preview, its output and its
+thumbnails; from v0.1.1 only the first draw of a moment moves the foil, so the preview
+and the output agree from the first frame.
+
 ---
 
 ## View
@@ -263,6 +287,40 @@ the simulator looked into.
 
 To feed a phone or a tablet under a real pyramid: put SW Pepper Feed on the clip or
 layer, send that output to the screen, and set Sides and Centre to match the pyramid.
+
+---
+
+## Presets in Resolume's preset menu
+
+From v0.1.1, Resolume's own preset menu, the dropdown at the top of the effect's panel,
+has five presets for **SW Pepper Feed**. The Feed has no Preset control of its own, so
+all five are Arena-only. Each is a pyramid rig: it sets **Sides**, **Centre** and
+**Mount**.
+
+- **Three-Sided**: three sides, Centre 0.3 (the default), screen below.
+- **Apex Up**: four sides, Centre 0.3, screen above, for a pyramid standing apex up
+  under an overhead screen.
+- **Three-Sided Apex Up**: three sides, Centre 0.3, screen above.
+- **Small Top**: four sides, Centre 0.15, screen below, for a pyramid whose small end
+  is small.
+- **Wide Top**: four sides, Centre 0.5, screen below, for a pyramid with a wide top.
+
+The Centre values here are fractions of the short side, as in the table above.
+`presets/arena.json`, in the source, has the exact names and values in Resolume's 0..1,
+where Centre's 0..1 runs from 0.1 to 0.6 of the short side. To match SW Pepper to a
+preset, set the same Sides, Centre and Mount in its Rig group.
+
+SW Pepper, the mixer, has no presets in Resolume's menu: the fleet's preset kit doesn't
+do mixers.
+
+There's nothing to install. The first time Arena or Avenue loads SW Pepper Feed, it
+writes them into `Documents/Resolume Arena/Presets/Video Effects/SW Pepper Feed/`
+(Avenue's own folders in Avenue) before Resolume reads that folder, so they're there on
+the first launch. Loaded anywhere but Resolume, it writes nothing. They leave Arena's
+own Opacity alone. Pepper only replaces a preset it wrote and you haven't changed: edit
+one and yours stays, delete one and it stays gone. Delete the whole `SW Pepper Feed`
+folder to get them all back, or set the environment variable
+`STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
 
 ---
 
@@ -316,11 +374,29 @@ Resolume.
   one. Resolume stops the transition just short of full Opacity and then shows the
   new clip on its own, so the old clip, the stage, disappears in one frame. It's
   meant as a blend mode.
+- **A keyed clip's edges go dark.** From v0.1.1 they shouldn't, in either plugin.
+  Before, the soft edge of a keyed or transparent clip was darkened twice. If you
+  still see it, it's a bug worth reporting, with the host and version.
+- **A ghost over a transparent layer is too bright, or white.** From v0.1.1 it
+  shouldn't be: SW Pepper used to hand Resolume straight colour, which Resolume
+  brightened wherever the result wasn't opaque.
+- **The foil jumps once just after it starts, or the preview and the output wobble
+  differently.** From v0.1.1 neither should happen (see Sheet). If you still see it,
+  report it with the host and version.
+- **Something else in Resolume looks different after adding Pepper.** From v0.1.1
+  both plugins give Resolume's drawing state back exactly as they found it. Before,
+  each frame left some of it cleared.
 
 ---
 
 ## Known limits
 
+- **In Resolume, only SW Pepper Feed has been driven on macOS, and only through Arena's
+  REST API.** v0.1.1 loads in Arena 7.29 and its five presets are listed, recalled
+  exactly and drawn as stills on a test picture; nobody has watched it moving in
+  Arena's window. SW Pepper, the mixer, hasn't been driven in Arena on macOS, and the
+  v0.1.1 fixes are proven by the harness, not in Resolume. v0.1.1 on Windows:
+  WINDOWS_PENDING.
 - **Haze, scattering and dust** on the foil aren't modelled. They'd need a blurred copy
   of each picture and a render pass the plugin doesn't have.
 - **Birefringence** of drawn PET film isn't modelled. It shows only through a
@@ -358,3 +434,7 @@ Opacity), which helps a lot:
 macOS    ~/Library/Logs/pepper/
 Windows  %LOCALAPPDATA%\pepper\logs\
 ```
+
+From v0.1.1 the folder and the file are made when a plugin first sets up its graphics,
+not when Resolume creates it. The one thing either plugin writes before that is the presets:
+inside Resolume, the first SW Pepper Feed writes them, and logs that it did.

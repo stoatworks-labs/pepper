@@ -3,9 +3,13 @@
 Pepper's ghost for Resolume Arena/Avenue: a clear sheet at an angle reflecting
 a hidden screen over the stage behind it, traced per pixel in linear light. It
 ships as two FFGL plugins from one core, written in C++/GLSL, built with CMake
-as MODULEs into two universal `.bundle`s (macOS). MIT. **v0.1.0,
-public at github.com/stoatworks-labs/pepper.** Loaded in Resolume Arena 7.27.1
-on Windows (AGENTS.md, "What Pepper showed in Arena"), never on macOS.
+as MODULEs into two universal `.bundle`s (macOS). MIT. **Released v0.1.0
+(2026-11-02), public at github.com/stoatworks-labs/pepper; v0.1.1 next** (the
+Arena presets and the host fixes). v0.1.0 was loaded in Resolume Arena 7.27.1
+on Windows (AGENTS.md, "What Pepper showed in Arena"); on macOS only SW Pepper
+Feed has met Arena (v0.1.1 in 7.29, through REST: presets listed, recalled and
+drawn as stills). The mixer has not been driven in Arena on macOS. v0.1.1 on
+Windows: WINDOWS_PENDING.
 
 | | id | display name | bundle | type |
 | --- | --- | --- | --- | --- |
@@ -47,14 +51,21 @@ lenticular's before touching `ProcessOpenGL`. The spec is
   - The clock runs at index / fps.
   - Cues are `frame Name value`. Standard parameters ramp; booleans and
     options step.
+  - Frames are premultiplied RGBA, in and out, as Resolume's are.
   - SIGPIPE is ignored: a closed stdout is exit 1.
+- Drive any check as Resolume does: `--repeat N` draws every frame N times at
+  one host time; `--host-clock ms` sends the mixer milliseconds from
+  88,113,550 with the unit left to the vote (its wall clock paced with the
+  frames). Default `--host-clock s`. Neither changes what a check asserts.
 - Remake the README's figures: `python3 tools/figures.py` (into `docs/`).
 
 ## Verify
 - Everything: `tools/verify.sh`. It does a fresh universal build and runs every
   check below on the GPU **and** the software renderer, then the sweep, the
-  pipe, `nm`, `lipo`, the plists, ad-hoc signing, oxbow and the source greps.
-  - It takes minutes, most of them the software renderer.
+  pipe, the repeat draws, `nm`, `lipo`, the plists, ad-hoc signing, oxbow,
+  the source greps and the Arena presets.
+  - It takes about an hour, most of it the software renderer (19 suites on
+    the GPU, 18 again on software).
   - `OXBOW=` points at an oxbow binary when
     `~/Projects/resolume/oxbow/build/oxbow` isn't built. Build one out of
     source, into a scratch dir.
@@ -86,8 +97,25 @@ lenticular's before touching `ProcessOpenGL`. The spec is
 - The feed's arms are mirror images, where stated; the mixer agrees, below and
   above: `--feed`
 - One character of the shipped GLSL fails `--double`: `--mutation`
-- 22 one-character mutants of the GLSL and the C++, each caught:
+- A keyed input is that input over black, in the Feed and both of the mixer's
+  inputs; the mixer's output is premultiplied, alpha max(Dest's, the
+  brightest channel): `--alpha`
+- Resolume's clock (ms from 88,113,550, 60 fps): the unit settles, every frame
+  steps 1/60 s, the hand-over's too; drawn three times, every repeat is the
+  first draw to the byte: `--handover` (320x180 only)
+- The host's GL state as found after InitGL, four draws and DeInitGL, on a
+  default and a dirty host, and the same picture on both: `--glstate`
+- The first constructors under 1 ms and no log folder until InitGL (through
+  a path with a quote): `--construct`. Must be the process's first
+  construction: run it alone
+- verify.sh's "repeat draws" step: a fast foil filmed through `--pipe` with
+  `--host-clock ms`, once and `--repeat 3`, the same bytes and within a level
+  of the seconds clock; and `--ripple --host-clock ms --repeat 3`
+- 25 one-character mutants of the GLSL and the C++, each caught:
   `tools/mutate.sh`
+- The Arena presets are current: verify.sh's "Arena presets" step runs the
+  kit's `arena_presets.py build . --check` (kit path overridable with
+  `ARENA_PRESETS_KIT`; skipped loudly without the backend checkout)
 - No dead control in either plugin: `python3 tools/sweep.py`
 - The shaders through glslc: `tools/glslc.sh`
 - ms/frame: `./build/pgtest --bench`. Never loop it at 4K on this shared
@@ -97,8 +125,32 @@ lenticular's before touching `ProcessOpenGL`. The spec is
 - The harness writes the plugin's log. Point `PEPPER_LOG_DIR` elsewhere before
   running it around an Arena session (verify.sh does).
 
-Every numeric check runs at 640x360 and 320x180 and carries its own negative
-control (`SetFaultForTest`).
+Every numeric check runs at 640x360 and 320x180 (`--handover` at 320x180)
+and every check but `--construct` carries its own negative control
+(`SetFaultForTest`; bits in `Shaders.h`,
+20-22 new in v0.1.1: `kFaultRepeatAdvance`, `kFaultCrossClock`,
+`kFaultStraightAlpha`; `kFaultLeaveBound` also switches off `HostGLState`).
+
+## Arena presets
+- SW Pepper Feed (`presets/arena/Video Effects/SW Pepper Feed/`) has five, all
+  Arena-only (there is no Preset control): Three-Sided, Apex Up, Three-Sided
+  Apex Up, Small Top, Wide Top. Each sets Sides, Centre (host 0..1 = 0.1-0.6
+  of the short side) and Mount. Ledger `PG02`
+  (`arena_presets_embed(pepper_core … PG02)`). **The mixer has none**: the kit
+  does not do mixers.
+- **`presets/arena.json` is hand-written.** Edit it, then
+  `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`
+  for `presets/arena/**.xml`, compiled in by `cmake/ArenaPresets.cmake`. Commit
+  both: the build only embeds the XML. Choices are by option NAME, looked up in
+  `presets/arena-schema.json`.
+- `keep`: Opacity (Arena's own). The About block is never carried.
+- `presets/arena-schema.json` is `arena_presets.py harvest <worktree>` against a
+  running Arena; redo it when a control changes. `check` and `shots` need Arena
+  restarted on the new build.
+- `source/ArenaPresets.{h,cpp}` and `cmake/ArenaPresets.cmake` are vendored by
+  the kit's `sync.sh`; edit the master. The Feed's constructor calls
+  `installBundled`, which writes only inside Arena/Avenue, once per process,
+  and never deletes: keep preset names stable once shipped.
 
 ## Notes
 - **SW Pepper is an `FF_MIXER`; SW Pepper Feed is an `FF_EFFECT`.** The type is
@@ -127,6 +179,36 @@ control (`SetFaultForTest`).
 - **No time reaches the GPU.** Ripple phases are reduced in double on the CPU
   (`rig::Build`). The clock is relay's `Timing.h`: Arena's `SetTime` is in ms,
   and the unit is settled by voting.
+- **Repeat draws:** Resolume draws every instant 2+ times at one SetTime. In
+  `Clock::Tick`, before the vote, a step under `kRepeatSeconds` (0.0005; raw
+  units until the unit is known) moves nothing, not the clock and not the
+  vote's readings, for up to `kMaxRepeats` (8) in a row; more is a stopped
+  clock.
+- **The hand-over keeps the step:** on the frame the unit settles, the epoch
+  moves by the difference of the two clocks' starting points, so that frame
+  steps by the wall's own step, never across the two (~88,000 s on Resolume's
+  clock). The harness's declared seconds never meet the vote: anything about
+  it needs `--host-clock ms`.
+- **Alpha is premultiplied in and out.** Dest, Src and the Feed's input are the
+  picture over black as they come (never times alpha again); the mixer writes
+  (shown, A), A = max(Dest's alpha, max(shown)). Dest premultiplied was
+  measured on carousel; the output convention is the fleet's (wipe,
+  lenticular), not measured in Arena.
+- **`HostGLState` (`GLState.h`)** wraps InitGL, ProcessOpenGL and DeInitGL in
+  both plugins: the host's state saved on entry and restored on every return,
+  blend/depth/scissor/cull off, no unpack buffer and the default unpack layout
+  for the draw. Declare it before any `Scoped*`.
+- **Never call `diag::init` from a constructor.** InitGL calls it, and any line
+  logged first opens the log the same way (mkdir(2), never a shell). The
+  constructors do not touch the log; the Feed's does touch the disk inside
+  Resolume, through the preset installer, whose logger calls `diag::init`
+  itself.
+- **Apple's software renderer is not bit-identical from one plugin instance to
+  another** (`--opacity` at 640x360: 239-1,425 floats differ by up to 1.79e-7,
+  on v0.1.0 too). `--opacity`'s float half allows `kSoftwareFloatNoise` on
+  software only; `--handover` allows one level between its two instances.
+- **macOS make compares timestamps to the second.** When swapping files in to
+  test old code, delete the `.o`, or the old run is the new code.
 - **A coat is a table on texture unit 2**, built in double by `Coating.cpp`.
   It is bound by hand around the draw and unbound after, because the scoped
   bindings only clear units 0 and 1. `--mixer` asserts every unit is clean.
@@ -159,9 +241,15 @@ control (`SetFaultForTest`).
   `scripts/build_guides.py pepper`.
 
 ## Not done yet
-- Never loaded into Resolume on macOS. On Windows (Arena 7.27.1, llvmpipe) the
-  Feed passed the Arena gate and the mixer was probed by REST and its log; no
-  frame of the mixer's picture there has been captured.
+- **In Resolume on macOS, only SW Pepper Feed, only through REST**: v0.1.1 loaded
+  in Arena 7.29, all five presets listed and recalled exactly
+  (`arena_presets.py check`) and drawn as stills (`shots`), never checked
+  moving. **The mixer has not been driven in Arena on macOS.** On Windows
+  (v0.1.0, Arena 7.27.1, llvmpipe) the Feed passed the Arena gate and the mixer
+  was probed by REST and its log; no frame of the mixer's picture there has
+  been captured. v0.1.1 on Windows: WINDOWS_PENDING.
+- What Arena expects of a mixer's output alpha is assumed (premultiplied, the
+  fleet's convention), not measured.
 - CI (`.github/workflows/ci.yml`) builds macOS and Windows on every push and
   runs the GL-free checks (`--list`, `--names`, glslc). The pixel checks need
   a GPU and run only in `verify.sh`. `release.yml` builds the four release
@@ -198,5 +286,8 @@ inside Resolume). It records:
 - the first frame's input sizes;
 - each guard, once;
 - the first 400 changes of Opacity, which show what drove it.
+
+The folder and file are made by InitGL (or the first line logged), never by a
+constructor.
 
     ~/Library/Logs/pepper/pepper.YYYY-MM-DD.log
