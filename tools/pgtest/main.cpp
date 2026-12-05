@@ -24,6 +24,10 @@
         pgtest --pyramid             the near face shows the clip the right way round
         pgtest --feed                SW Pepper Feed's arms are reflections, exactly where stated
         pgtest --mutation            one character of the shipped GLSL fails --double
+        pgtest --alpha               premultiplied in and out: a keyed input is that input over black
+        pgtest --handover            the clock as Resolume sends it: the hand-over's step, repeat draws
+        pgtest --glstate             the host's GL state as found, after InitGL, draws and DeInitGL
+        pgtest --construct           the first constructors are quick and touch no disk (run alone)
         pgtest --bench               ms/frame at 720p, 1080p and 4K, pane and pyramid
         pgtest --pipe                raw frames in, raw frames out (two inputs)
 
@@ -457,6 +461,7 @@ void additiveCheck( int W, int H, int fault, bool gammaNegative )
 		rig.Set( "Source Level", ParamForSourceStops( kSourceStopsDefault ) );
 		const Image stage = videoCard( W, H );
 		rig.UploadDest( stage );
+		const Image held = premultiplied( stage );//what the plugin is handed
 		const Asked a = asked( rig.plugin );
 		const World w = worldFor( a, W, H, static_cast< double >( W ) / H );
 		double worstBlack = 0.0, worstDarker = 0.0;
@@ -468,14 +473,13 @@ void additiveCheck( int W, int H, int fault, bool gammaNegative )
 			for( int y = 0; y < H; ++y )
 				for( int x = 0; x < W; ++x )
 				{
-					const size_t at    = ( static_cast< size_t >( y ) * W + x ) * 4;
-					const double alpha = stage[ at + 3 ] / 255.0;
-					const double shownA = out[ at + 3 ];
+					const size_t at = ( static_cast< size_t >( y ) * W + x ) * 4;
 					for( int c = 0; c < 3; ++c )
 					{
-						//Linear Light off: the stage's light is its signal, premultiplied.
-						const double want = predictedT( w, a.eta[ c ], x, y ) * stage[ at + c ] / 255.0 * alpha;
-						const double got  = out[ at + c ] * shownA;
+						//Linear Light off: the stage's light is its signal, premultiplied
+						//in and out (the picture over black).
+						const double want = predictedT( w, a.eta[ c ], x, y ) * held[ at + c ] / 255.0;
+						const double got  = out[ at + c ];
 						if( pass == 0 )
 							worstBlack = std::max( worstBlack, std::fabs( got - want ) );
 						else
@@ -514,7 +518,7 @@ void additiveCheck( int W, int H, int fault, bool gammaNegative )
 			{
 				double L[ 3 ];
 				for( int k = 0; k < 3; ++k )
-					L[ k ] = decodeSrgb( pics[ k ][ i + c ] * pics[ k ][ i + 3 ] );
+					L[ k ] = decodeSrgb( pics[ k ][ i + c ] );//premultiplied: the picture over black
 				if( L[ 0 ] >= 0.999 )
 					continue;
 				worst = std::max( worst, std::fabs( L[ 0 ] - L[ 1 ] - L[ 2 ] ) );
@@ -530,7 +534,7 @@ void additiveCheck( int W, int H, int fault, bool gammaNegative )
 		{
 			const Asked a = asked( rig.plugin );
 			const World w = worldFor( a, W, H, static_cast< double >( W ) / H );
-			const Image& stage = destOf[ 1 ];
+			const Image stage  = premultiplied( destOf[ 1 ] );
 			double worstStage  = 0.0;
 			for( int y = 0; y < H; ++y )
 				for( int x = 0; x < W; ++x )
@@ -538,8 +542,8 @@ void additiveCheck( int W, int H, int fault, bool gammaNegative )
 					const size_t at = ( static_cast< size_t >( y ) * W + x ) * 4;
 					for( int c = 0; c < 3; ++c )
 					{
-						const double want = predictedT( w, a.eta[ c ], x, y ) * a.stageGain * decodeSrgb( stage[ at + c ] / 255.0 * stage[ at + 3 ] / 255.0 );
-						const double got  = decodeSrgb( pics[ 1 ][ at + c ] * pics[ 1 ][ at + 3 ] );
+						const double want = predictedT( w, a.eta[ c ], x, y ) * a.stageGain * decodeSrgb( stage[ at + c ] / 255.0 );
+						const double got  = decodeSrgb( pics[ 1 ][ at + c ] );
 						worstStage        = std::max( worstStage, std::fabs( got - want ) );
 					}
 				}
@@ -2117,6 +2121,11 @@ int runRipple()
 //---------------------------------------------------------------------------
 // --opacity
 //---------------------------------------------------------------------------
+/// Apple's software renderer's float noise between two plugin instances'
+/// pictures (pgtest --opacity, below): the stated float budget, kLightBound,
+/// 2.3e-5 -- 130 times the worst measured, and a hundredth of a byte.
+constexpr double kSoftwareFloatNoise = kLightBound;
+
 void opacityCheck( int W, int H, int fault )
 {
 	//Opacity 0 is the black-Src picture, to the bit: the glass stays.
@@ -2140,12 +2149,26 @@ void opacityCheck( int W, int H, int fault )
 				( pass == 0 ? atZeroF : blackSrcF ) = rig.PixelsF();
 		}
 	}
-	int floatDiffer = 0;
+	int floatDiffer   = 0;
+	double worstFloat = 0.0;
 	for( size_t i = 0; i < atZeroF.size(); ++i )
 		if( std::memcmp( &atZeroF[ i ], &blackSrcF[ i ], 4 ) != 0 )
+		{
 			++floatDiffer;
-	Check( differingBytes( atZero, blackSrc ) == 0 && floatDiffer == 0,
-	       fmt( "  Opacity 0 is the black-Src picture, to the bit, 8-bit and float (%.0f bytes, %.0f floats differ): the glass stays", differingBytes( atZero, blackSrc ), floatDiffer ) );
+			worstFloat = std::max( worstFloat, static_cast< double >( std::fabs( atZeroF[ i ] - blackSrcF[ i ] ) ) );
+		}
+	//Apple's software renderer is not bit-identical from one plugin instance
+	//to another: at 640x360 it left 239 to 1,425 floats of the two pictures
+	//apart, a different count each run (v0.1.0's plugin too), worst 1.79e-7
+	//(about three float ulps at 1), and never a byte; at 320x180, none
+	//(measured 2026-12-05, M4 Max). There the floats are held to
+	//kSoftwareFloatNoise; on a GPU, to the bit, and the bytes always.
+	const char* renderer   = std::getenv( "PGTEST_RENDERER" );
+	const bool software    = renderer != nullptr && std::strcmp( renderer, "software" ) == 0;
+	const double floatTol  = software ? kSoftwareFloatNoise : 0.0;
+	Check( differingBytes( atZero, blackSrc ) == 0 && worstFloat <= floatTol,
+	       fmt( "  Opacity 0 is the black-Src picture: to the bit in 8 bits (%.0f bytes differ), floats within %.0e (%.0f differ, worst %.3g): the glass stays",
+	            differingBytes( atZero, blackSrc ), floatTol, floatDiffer, worstFloat ) );
 
 	//The ghost's light is linear in Opacity.
 	MixRig rig;
@@ -2167,10 +2190,10 @@ void opacityCheck( int W, int H, int fault )
 		for( size_t i = 0; i < part.size(); i += 4 )
 			for( int c = 0; c < 3; ++c )
 			{
-				const double L1 = decodeSrgb( full[ i + c ] * full[ i + 3 ] );
+				const double L1 = decodeSrgb( full[ i + c ] );
 				if( L1 >= 0.999 )
 					continue;
-				worst = std::max( worst, std::fabs( decodeSrgb( part[ i + c ] * part[ i + 3 ] ) - o * L1 ) );
+				worst = std::max( worst, std::fabs( decodeSrgb( part[ i + c ] ) - o * L1 ) );
 				++n;
 			}
 	}
@@ -2624,6 +2647,656 @@ int runBench( int frames )
 }
 
 //---------------------------------------------------------------------------
+// --alpha: Resolume hands every FFGL input premultiplied (a mixer's Dest
+// measured in Arena 7.29 and 7.27.1; an effect's input; every clip), and a
+// blend mode's output is the composite the layer above is handed as its own
+// Dest, so it is premultiplied too. A keyed input must therefore give
+// exactly what the same input composited over black gives, opaque; and the
+// mixer's output must be valid premultiplied colour, no channel over alpha,
+// alpha = max( Dest's alpha, the brightest channel ). The cards are keyed in
+// four bands, alpha 0, 64, 128 and 255, in straight colours that differ, so
+// a second multiplication by alpha shows in every band but the opaque one.
+// The four repeat twice across the picture, so each lies under the ghost.
+//---------------------------------------------------------------------------
+Image keyedBands( int W, int H )
+{
+	static const unsigned char alphas[ 4 ] = { 0, 64, 128, 255 };
+	static const Rgb colours[ 4 ]          = { { 0xE0, 0x60, 0x30 }, { 0x40, 0xD0, 0x90 }, { 0xF0, 0xC0, 0x20 }, { 0x30, 0x70, 0xE0 } };
+	Image image( static_cast< size_t >( W ) * H * 4 );
+	for( int y = 0; y < H; ++y )
+		for( int x = 0; x < W; ++x )
+		{
+			const int band = ( ( x * 8 ) / W ) % 4;
+			put( image, W, x, y, colours[ band ], alphas[ band ] );
+		}
+	return image;
+}
+
+/// The keyed card composited over black: its premultiplied bytes, opaque.
+Image overBlack( const Image& keyed )
+{
+	Image out = premultiplied( keyed );
+	for( size_t i = 3; i < out.size(); i += 4 )
+		out[ i ] = 255;
+	return out;
+}
+
+double worstDifference( const ImageF& a, const ImageF& b, bool rgbOnly )
+{
+	double worst = 0.0;
+	for( size_t i = 0; i < a.size() && i < b.size(); ++i )
+		if( !rgbOnly || i % 4 != 3 )
+			worst = std::max( worst, static_cast< double >( std::fabs( a[ i ] - b[ i ] ) ) );
+	return worst;
+}
+
+void alphaCheck( int W, int H, int fault )
+{
+	const Image keyed = keyedBands( W, H ), black = overBlack( keyed );
+
+	//1. SW Pepper Feed: the arms show the clip over black.
+	{
+		ImageF pics[ 2 ];
+		for( int k = 0; k < 2; ++k )
+		{
+			FeedRig rig;
+			if( !rig.Init( W, H, InputSpec::Exact( W, H ), true, fault ) )
+				return;
+			rig.Upload( k == 0 ? keyed : black );
+			rig.Render();
+			pics[ k ] = rig.out.PixelsF();
+		}
+		const double worst = worstDifference( pics[ 0 ], pics[ 1 ], false );
+		Check( worst <= kLightTol, fmt( "  SW Pepper Feed: a keyed clip gives what the clip over black gives (worst %.3g, tolerance %.0e)", worst, kLightTol ) );
+	}
+
+	auto mix = [ & ]( const Image& dest, const Image& src, ImageF& out ) {
+		MixRig rig;
+		if( !rig.Init( W, H, true, fault ) )
+			return false;
+		physics( rig );
+		rig.UploadDest( dest );
+		rig.UploadSrc( src );
+		rig.Render();
+		out = rig.PixelsF();
+		return true;
+	};
+
+	//2. Src keyed: the screen shows the picture over black.
+	{
+		ImageF a, b;
+		const Image stage = videoCard( W, H );
+		Image opaqueStage = stage;
+		for( size_t i = 3; i < opaqueStage.size(); i += 4 )
+			opaqueStage[ i ] = 255;
+		if( !mix( opaqueStage, keyed, a ) || !mix( opaqueStage, black, b ) )
+			return;
+		const double worst = worstDifference( a, b, false );
+		Check( worst <= kLightTol, fmt( "  SW Pepper: a keyed screen (Src) gives what it gives over black (worst %.3g, tolerance %.0e)", worst, kLightTol ) );
+	}
+
+	//3. Dest keyed, under a bright opaque screen: the stage's colour as it
+	//would be over black, the alpha the stage's or the ghost's, and valid
+	//premultiplied colour everywhere -- where Dest is clear the ghost alone.
+	{
+		ImageF a, b;
+		const Image screen = figureCard( W, H );
+		if( !mix( keyed, screen, a ) || !mix( black, screen, b ) )
+			return;
+		const double worstRgb = worstDifference( a, b, true );
+		const Image held      = premultiplied( keyed );
+		double over = 0.0, worstAlpha = 0.0;
+		long ghostOverClear = 0;
+		for( size_t i = 0; i < a.size(); i += 4 )
+		{
+			const double r = a[ i ], g = a[ i + 1 ], bl = a[ i + 2 ], al = a[ i + 3 ];
+			const double brightest = std::max( { r, g, bl } );
+			over                   = std::max( over, brightest - al );
+			worstAlpha             = std::max( worstAlpha, std::fabs( al - std::max( held[ i + 3 ] / 255.0, brightest ) ) );
+			if( held[ i + 3 ] == 0 && brightest > 0.05 )
+				++ghostOverClear;
+		}
+		Check( worstRgb <= kLightTol, fmt( "  SW Pepper: a keyed stage (Dest) gives, premultiplied, the colour the stage over black gives (worst %.3g, tolerance %.0e)", worstRgb, kLightTol ) );
+		Check( over <= kLightTol, fmt( "  and the output is valid premultiplied colour: no channel over alpha (worst %.3g over, tolerance %.0e)", over, kLightTol ) );
+		Check( worstAlpha <= kLightTol, fmt( "  and its alpha is max( Dest's alpha, the brightest channel ) (worst %.3g, tolerance %.0e)", worstAlpha, kLightTol ) );
+		Check( ghostOverClear > 100, fmt( "  (a ghost over the clear band was seen: %.0f pixels)", ghostOverClear ) );
+	}
+}
+
+int runAlpha()
+{
+	std::printf( "alpha: inputs premultiplied in, the mixer's output premultiplied out; a keyed input is the input over black\n" );
+	for( const auto& r : kRasters )
+	{
+		std::printf( "\n  %dx%d\n", r[ 0 ], r[ 1 ] );
+		alphaCheck( r[ 0 ], r[ 1 ], kFaultNone );
+		const int straight = failuresOf( [ & ] { alphaCheck( r[ 0 ], r[ 1 ], kFaultStraightAlpha ); } );
+		Negative( straight > 0, fmt( "inputs multiplied by alpha again and the output straight (v0.1.0) fails %.0f assertion(s)", straight ) );
+	}
+	return failures == 0 ? 0 : 1;
+}
+
+//---------------------------------------------------------------------------
+// --handover: the clock as Resolume drives it. Milliseconds from
+// kHostOriginMs, unit undeclared, 60 frames a second, the vote fed a
+// synthetic wall clock that keeps pace; a fast ripple, so the foil's phase
+// shows in the picture. Drawn once, the clock must settle on milliseconds
+// and every frame must step by exactly 1/60 s, the frame it settles on
+// included (the hand-over: it used to step across the wall clock and the
+// host's, by ~88,000 s). Drawn three times per instant, each repeat 4 ms of
+// wall time after the last as a preview is drawn after the output, every
+// repeat must be the instant's first draw to the byte, and the run the
+// once-drawn run, seconds and bytes.
+//---------------------------------------------------------------------------
+struct ClockRun
+{
+	std::vector< double > elapsed;
+	std::vector< Image > pictures;
+	int settledAt     = -1;
+	double scale      = 0.0;
+	long repeatsDiffer = 0;
+};
+
+ClockRun clockRun( int W, int H, int frames, int repeats, int fault )
+{
+	ClockRun run;
+	MixRig rig;
+	rig.hostMillis = true;
+	if( !rig.Init( W, H, false, fault ) )
+		return run;
+	rig.Set( "Ripple", 1.0f );
+	rig.Set( "Ripple Speed", 1.0f );
+	rig.UploadDest( stageCard( W, H ) );
+	rig.UploadSrc( figureCard( W, H ) );
+	for( int k = 0; k < frames; ++k )
+	{
+		Image first;
+		for( int r = 0; r < repeats; ++r )
+		{
+			rig.Draw( k / 60.0, r );
+			const Image now = rig.Pixels();
+			if( r == 0 )
+			{
+				first = now;
+				run.elapsed.push_back( rig.plugin.ElapsedForTest() );
+				run.pictures.push_back( now );
+			}
+			else
+				run.repeatsDiffer += differingBytes( first, now );
+		}
+		if( run.settledAt < 0 && rig.plugin.ClockScaleForTest() != 0.0 )
+			run.settledAt = k;
+	}
+	run.scale = rig.plugin.ClockScaleForTest();
+	return run;
+}
+
+void handoverCheck( int W, int H, int fault )
+{
+	constexpr int kFrames = 24;
+	const ClockRun once   = clockRun( W, H, kFrames, 1, fault );
+	const ClockRun thrice = clockRun( W, H, kFrames, 3, fault );
+	if( once.elapsed.size() != kFrames || thrice.elapsed.size() != kFrames )
+	{
+		Check( false, "the rig renders" );
+		return;
+	}
+	Check( once.scale == 0.001 && once.settledAt >= 0,
+	       fmt( "  the clock settles on milliseconds (scale %.4g, on frame %.0f of %.0f)", once.scale, once.settledAt, kFrames ) );
+	double worstStep = 0.0;
+	int worstAt      = 0;
+	for( int k = 1; k < kFrames; ++k )
+	{
+		const double off = std::fabs( once.elapsed[ k ] - once.elapsed[ k - 1 ] - 1.0 / 60.0 );
+		if( off > worstStep )
+		{
+			worstStep = off;
+			worstAt   = k;
+		}
+	}
+	Check( worstStep <= 1e-6, fmt( "  every frame steps by 1/60 s, the hand-over's too (worst %.3g s off, at frame %.0f; tolerance 1e-6)", worstStep, worstAt ) );
+
+	Check( thrice.repeatsDiffer == 0, fmt( "  drawn three times, each repeat is the instant's first draw to the byte (%.0f bytes differ)", thrice.repeatsDiffer ) );
+	//Two plugin instances: Apple's software renderer is not bit-identical
+	//from one instance's draw to another's (a handful of floats, at most a
+	//level; pgtest --opacity sees the same on v0.1.0), so the pictures are
+	//held to one level and the seconds exactly.
+	double worstSeconds = 0.0;
+	int worstLevel      = 0;
+	for( int k = 0; k < kFrames; ++k )
+	{
+		worstSeconds = std::max( worstSeconds, std::fabs( thrice.elapsed[ k ] - once.elapsed[ k ] ) );
+		for( size_t i = 0; i < once.pictures[ k ].size() && i < thrice.pictures[ k ].size(); ++i )
+			worstLevel = std::max( worstLevel, std::abs( static_cast< int >( thrice.pictures[ k ][ i ] ) - static_cast< int >( once.pictures[ k ][ i ] ) ) );
+	}
+	Check( worstSeconds == 0.0 && worstLevel <= 1 && thrice.settledAt == once.settledAt,
+	       fmt( "  and the three-times run is the once run: seconds (worst %.3g off), pictures (worst %.0f level; tolerance 1), settled on frame %.0f",
+	            worstSeconds, worstLevel, thrice.settledAt ) );
+}
+
+int runHandover()
+{
+	std::printf( "the clock as Resolume drives it: milliseconds from 88,113,550, each instant drawn once and three times\n\n" );
+	handoverCheck( 320, 180, kFaultNone );
+	const int cross  = failuresOf( [ & ] { handoverCheck( 320, 180, kFaultCrossClock ); } );
+	const int repeat = failuresOf( [ & ] { handoverCheck( 320, 180, kFaultRepeatAdvance ); } );
+	Negative( cross > 0, fmt( "the hand-over stepped across the two clocks fails %.0f assertion(s)", cross ) );
+	Negative( repeat > 0, fmt( "a repeat draw advancing the clock fails %.0f assertion(s)", repeat ) );
+	return failures == 0 ? 0 : 1;
+}
+
+//---------------------------------------------------------------------------
+// --glstate: the host's GL state as each plugin found it, after InitGL,
+// after every draw and after DeInitGL; on a default host and on a dirty one
+// (a program, a vertex array, an array buffer and an unpack buffer bound, a
+// texture on every one of sixteen units, unit 2 active, blend and scissor on
+// with their own function and box, a clear colour, a second read
+// framebuffer, an unpack layout of its own). And the dirty host's picture
+// must be the default host's: a blend, a scissor or an unpack layout left
+// to reach the draw or the coat table's upload would show.
+//---------------------------------------------------------------------------
+struct GLSnapshot
+{
+	GLint viewport[ 4 ] = {}, scissorBox[ 4 ] = {};
+	GLfloat clear[ 4 ]  = {};
+	GLboolean blend = 0, depth = 0, cull = 0, scissor = 0;
+	GLint blendFunc[ 4 ] = {}, blendEq[ 2 ] = {};
+	GLint program = 0, vao = 0, arrayBuffer = 0, unpackBuffer = 0, drawFbo = 0, readFbo = 0;
+	GLint unpack[ 4 ] = {};
+	GLint active      = 0;
+	GLint units[ 16 ] = {};
+
+	static GLSnapshot Take()
+	{
+		GLSnapshot s;
+		glGetIntegerv( GL_VIEWPORT, s.viewport );
+		glGetIntegerv( GL_SCISSOR_BOX, s.scissorBox );
+		glGetFloatv( GL_COLOR_CLEAR_VALUE, s.clear );
+		s.blend   = glIsEnabled( GL_BLEND );
+		s.depth   = glIsEnabled( GL_DEPTH_TEST );
+		s.cull    = glIsEnabled( GL_CULL_FACE );
+		s.scissor = glIsEnabled( GL_SCISSOR_TEST );
+		glGetIntegerv( GL_BLEND_SRC_RGB, &s.blendFunc[ 0 ] );
+		glGetIntegerv( GL_BLEND_DST_RGB, &s.blendFunc[ 1 ] );
+		glGetIntegerv( GL_BLEND_SRC_ALPHA, &s.blendFunc[ 2 ] );
+		glGetIntegerv( GL_BLEND_DST_ALPHA, &s.blendFunc[ 3 ] );
+		glGetIntegerv( GL_BLEND_EQUATION_RGB, &s.blendEq[ 0 ] );
+		glGetIntegerv( GL_BLEND_EQUATION_ALPHA, &s.blendEq[ 1 ] );
+		glGetIntegerv( GL_CURRENT_PROGRAM, &s.program );
+		glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &s.vao );
+		glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &s.arrayBuffer );
+		glGetIntegerv( GL_PIXEL_UNPACK_BUFFER_BINDING, &s.unpackBuffer );
+		glGetIntegerv( GL_DRAW_FRAMEBUFFER_BINDING, &s.drawFbo );
+		glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &s.readFbo );
+		glGetIntegerv( GL_UNPACK_ALIGNMENT, &s.unpack[ 0 ] );
+		glGetIntegerv( GL_UNPACK_ROW_LENGTH, &s.unpack[ 1 ] );
+		glGetIntegerv( GL_UNPACK_SKIP_ROWS, &s.unpack[ 2 ] );
+		glGetIntegerv( GL_UNPACK_SKIP_PIXELS, &s.unpack[ 3 ] );
+		glGetIntegerv( GL_ACTIVE_TEXTURE, &s.active );
+		for( int u = 0; u < 16; ++u )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &s.units[ u ] );
+		}
+		glActiveTexture( static_cast< GLenum >( s.active ) );
+		return s;
+	}
+
+	/// The items that differ, named.
+	static std::vector< std::string > Diff( const GLSnapshot& a, const GLSnapshot& b )
+	{
+		std::vector< std::string > d;
+		auto same = [ & ]( const void* x, const void* y, size_t n, const char* what ) {
+			if( std::memcmp( x, y, n ) != 0 )
+				d.push_back( what );
+		};
+		same( a.viewport, b.viewport, sizeof( a.viewport ), "viewport" );
+		same( a.scissorBox, b.scissorBox, sizeof( a.scissorBox ), "scissor box" );
+		same( a.clear, b.clear, sizeof( a.clear ), "clear colour" );
+		same( &a.blend, &b.blend, 1, "blend" );
+		same( &a.depth, &b.depth, 1, "depth test" );
+		same( &a.cull, &b.cull, 1, "cull" );
+		same( &a.scissor, &b.scissor, 1, "scissor test" );
+		same( a.blendFunc, b.blendFunc, sizeof( a.blendFunc ), "blend function" );
+		same( a.blendEq, b.blendEq, sizeof( a.blendEq ), "blend equation" );
+		same( &a.program, &b.program, sizeof( GLint ), "program" );
+		same( &a.vao, &b.vao, sizeof( GLint ), "vertex array" );
+		same( &a.arrayBuffer, &b.arrayBuffer, sizeof( GLint ), "array buffer" );
+		same( &a.unpackBuffer, &b.unpackBuffer, sizeof( GLint ), "unpack buffer" );
+		same( &a.drawFbo, &b.drawFbo, sizeof( GLint ), "draw framebuffer" );
+		same( &a.readFbo, &b.readFbo, sizeof( GLint ), "read framebuffer" );
+		same( a.unpack, b.unpack, sizeof( a.unpack ), "unpack layout" );
+		same( &a.active, &b.active, sizeof( GLint ), "active unit" );
+		for( int u = 0; u < 16; ++u )
+			if( a.units[ u ] != b.units[ u ] )
+				d.push_back( "unit " + std::to_string( u ) );
+		return d;
+	}
+};
+
+/// What a dirty host leaves bound, and how to put the harness's own back.
+struct DirtyHost
+{
+	GLuint program = 0, vao = 0, buffers[ 2 ] = {}, textures[ 16 ] = {}, readFbo = 0, readTexture = 0;
+
+	void Make( int W, int H )
+	{
+		const char* vs = "#version 410 core\nvoid main(){ gl_Position = vec4( 0.0 ); }\n";
+		const char* fs = "#version 410 core\nout vec4 c; void main(){ c = vec4( 1.0 ); }\n";
+		GLuint v = glCreateShader( GL_VERTEX_SHADER ), f = glCreateShader( GL_FRAGMENT_SHADER );
+		glShaderSource( v, 1, &vs, nullptr );
+		glShaderSource( f, 1, &fs, nullptr );
+		glCompileShader( v );
+		glCompileShader( f );
+		program = glCreateProgram();
+		glAttachShader( program, v );
+		glAttachShader( program, f );
+		glLinkProgram( program );
+		glDeleteShader( v );
+		glDeleteShader( f );
+		glGenVertexArrays( 1, &vao );
+		glGenBuffers( 2, buffers );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, buffers[ 1 ] );
+		glBufferData( GL_PIXEL_UNPACK_BUFFER, 16, nullptr, GL_STATIC_DRAW );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, 0 );
+		glGenTextures( 16, textures );
+		for( int u = 0; u < 16; ++u )
+		{
+			glBindTexture( GL_TEXTURE_2D, textures[ u ] );
+			glTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr );
+			glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
+		}
+		glBindTexture( GL_TEXTURE_2D, 0 );
+		readTexture = makeTexture( W, H, nullptr );
+		glGenFramebuffers( 1, &readFbo );
+		glBindFramebuffer( GL_FRAMEBUFFER, readFbo );
+		glFramebufferTexture2D( GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, readTexture, 0 );
+		glBindFramebuffer( GL_FRAMEBUFFER, 0 );
+	}
+
+	/// Leave it all bound, as a careless host would. `target` stays the
+	/// draw framebuffer and the viewport its size: those a host must set.
+	void Apply()
+	{
+		glUseProgram( program );
+		glBindVertexArray( vao );
+		glBindBuffer( GL_ARRAY_BUFFER, buffers[ 0 ] );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, buffers[ 1 ] );
+		for( int u = 0; u < 16; ++u )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glBindTexture( GL_TEXTURE_2D, textures[ u ] );
+		}
+		glActiveTexture( GL_TEXTURE2 );
+		glBindFramebuffer( GL_READ_FRAMEBUFFER, readFbo );
+		glEnable( GL_BLEND );
+		glBlendFuncSeparate( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE );
+		glBlendEquationSeparate( GL_FUNC_ADD, GL_MAX );
+		glEnable( GL_SCISSOR_TEST );
+		glScissor( 3, 5, 17, 11 );
+		glClearColor( 0.1f, 0.2f, 0.3f, 0.4f );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, 1 );
+		glPixelStorei( GL_UNPACK_ROW_LENGTH, 3 );
+		glPixelStorei( GL_UNPACK_SKIP_ROWS, 2 );
+		glPixelStorei( GL_UNPACK_SKIP_PIXELS, 1 );
+	}
+
+	void Release()
+	{
+		glDeleteProgram( program );
+		glDeleteVertexArrays( 1, &vao );
+		glDeleteBuffers( 2, buffers );
+		glDeleteTextures( 16, textures );
+		glDeleteFramebuffers( 1, &readFbo );
+		glDeleteTextures( 1, &readTexture );
+	}
+};
+
+/// The host's default state, the harness's own: nothing bound but the target.
+void defaultHost( GLuint targetFbo, int W, int H )
+{
+	glUseProgram( 0 );
+	glBindVertexArray( 0 );
+	glBindBuffer( GL_ARRAY_BUFFER, 0 );
+	glBindBuffer( GL_PIXEL_UNPACK_BUFFER, 0 );
+	for( int u = 15; u >= 0; --u )
+	{
+		glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+		glBindTexture( GL_TEXTURE_2D, 0 );
+	}
+	glBindFramebuffer( GL_FRAMEBUFFER, targetFbo );
+	glViewport( 0, 0, W, H );
+	glDisable( GL_BLEND );
+	glBlendFuncSeparate( GL_ONE, GL_ZERO, GL_ONE, GL_ZERO );
+	glBlendEquationSeparate( GL_FUNC_ADD, GL_FUNC_ADD );
+	glDisable( GL_SCISSOR_TEST );
+	glScissor( 0, 0, W, H );
+	glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+	glPixelStorei( GL_UNPACK_ALIGNMENT, 4 );
+	glPixelStorei( GL_UNPACK_ROW_LENGTH, 0 );
+	glPixelStorei( GL_UNPACK_SKIP_ROWS, 0 );
+	glPixelStorei( GL_UNPACK_SKIP_PIXELS, 0 );
+}
+
+/// Read the target without disturbing what the snapshot compares.
+Image readTarget( GLuint targetFbo, int W, int H )
+{
+	GLint read = 0, pack = 4;
+	glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &read );
+	glGetIntegerv( GL_PACK_ALIGNMENT, &pack );
+	Image pixels( static_cast< size_t >( W ) * H * 4 );
+	glBindFramebuffer( GL_READ_FRAMEBUFFER, targetFbo );
+	glPixelStorei( GL_PACK_ALIGNMENT, 1 );
+	glReadPixels( 0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data() );
+	glPixelStorei( GL_PACK_ALIGNMENT, pack );
+	glBindFramebuffer( GL_READ_FRAMEBUFFER, static_cast< GLuint >( read ) );
+	return pixels;
+}
+
+/// One plugin through InitGL, `frames` draws and DeInitGL on one host.
+/// Returns the items changed, summed over every call; the last picture in
+/// `picture`, and each call's changes printed.
+template< typename P >
+int stateRun( P& plugin, bool dirty, int fault, const std::vector< FFGLTextureStruct* >& inputs, GLuint targetFbo, int W, int H, Image& picture,
+              const std::function< void( P&, int ) >& before, const char* label )
+{
+	DirtyHost host;
+	if( dirty )
+		host.Make( W, H );
+	defaultHost( targetFbo, W, H );
+	if( dirty )
+		host.Apply();
+	plugin.SetFaultForTest( fault );
+
+	int changed = 0;
+	auto compare = [ & ]( const GLSnapshot& was, const std::string& when ) {
+		const std::vector< std::string > d = GLSnapshot::Diff( was, GLSnapshot::Take() );
+		changed += static_cast< int >( d.size() );
+		if( !quiet && !d.empty() )
+		{
+			std::string list;
+			for( const std::string& s : d )
+				list += ( list.empty() ? "" : ", " ) + s;
+			std::printf( "        %s, %s host, %s: %s\n", label, dirty ? "dirty" : "default", when.c_str(), list.c_str() );
+		}
+	};
+
+	FFGLViewportStruct viewport = {};
+	viewport.width              = static_cast< FFUInt32 >( W );
+	viewport.height             = static_cast< FFUInt32 >( H );
+	GLSnapshot was              = GLSnapshot::Take();
+	const bool initialised      = plugin.InitGL( &viewport ) == FF_SUCCESS;
+	compare( was, "InitGL" );
+	if( initialised )
+	{
+		ProcessOpenGLStruct process = {};
+		process.numInputTextures    = static_cast< FFUInt32 >( inputs.size() );
+		process.inputTextures       = const_cast< FFGLTextureStruct** >( inputs.data() );
+		process.HostFBO             = targetFbo;
+		for( int k = 0; k < 4; ++k )
+		{
+			before( plugin, k );
+			//The host clears its target to transparent black; done here
+			//without touching the state compared.
+			GLfloat clear[ 4 ];
+			GLboolean scissor = glIsEnabled( GL_SCISSOR_TEST );
+			glGetFloatv( GL_COLOR_CLEAR_VALUE, clear );
+			glDisable( GL_SCISSOR_TEST );
+			glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+			glClear( GL_COLOR_BUFFER_BIT );
+			glClearColor( clear[ 0 ], clear[ 1 ], clear[ 2 ], clear[ 3 ] );
+			if( scissor )
+				glEnable( GL_SCISSOR_TEST );
+			was = GLSnapshot::Take();
+			plugin.ProcessOpenGL( &process );
+			compare( was, "draw " + std::to_string( k + 1 ) );
+		}
+		picture = readTarget( targetFbo, W, H );
+	}
+	was = GLSnapshot::Take();
+	plugin.DeInitGL();
+	compare( was, "DeInitGL" );
+	defaultHost( targetFbo, W, H );
+	if( dirty )
+		host.Release();
+	return changed;
+}
+
+void glstateCheck( int W, int H, int fault )
+{
+	Target target;
+	target.Init( W, H, false );
+	const GLuint destTexture = makeTexture( W, H, premultiplied( stageCard( W, H ) ).data() );
+	const GLuint srcTexture  = makeTexture( W, H, premultiplied( figureCard( W, H ) ).data() );
+	FFGLTextureStruct dest = {}, src = {};
+	for( FFGLTextureStruct* t : { &dest, &src } )
+	{
+		t->Width = t->HardwareWidth = static_cast< FFUInt32 >( W );
+		t->Height = t->HardwareHeight = static_cast< FFUInt32 >( H );
+	}
+	dest.Handle = destTexture;
+	src.Handle  = srcTexture;
+
+	//SW Pepper with a coat whose thickness moves every frame, so the coat's
+	//table is uploaded on every draw under the host's unpack state.
+	const std::function< void( Pepper&, int ) > coat = []( Pepper& p, int k ) {
+		setByName( p, Pepper::PT_COUNT, "Ripple", 0.0f );//no SetTime: the wall clock would move it
+		setByName( p, Pepper::PT_COUNT, "Coating", static_cast< float >( CoatingKind::Aluminium ) );
+		setByName( p, Pepper::PT_COUNT, "Coat Thickness", 0.3f + 0.1f * static_cast< float >( k ) );
+	};
+	const std::function< void( Feed&, int ) > none = []( Feed&, int ) {};
+	Image pictures[ 2 ][ 2 ];
+	int changed[ 2 ][ 2 ] = {};
+	for( int dirty = 0; dirty < 2; ++dirty )
+	{
+		{
+			Pepper plugin;
+			plugin.SetClockScaleForTest( 1.0 );
+			changed[ 0 ][ dirty ] = stateRun< Pepper >( plugin, dirty != 0, fault, { &dest, &src }, target.fbo, W, H, pictures[ 0 ][ dirty ], coat, "SW Pepper" );
+		}
+		{
+			Feed plugin;
+			changed[ 1 ][ dirty ] = stateRun< Feed >( plugin, dirty != 0, fault, { &src }, target.fbo, W, H, pictures[ 1 ][ dirty ], none, "SW Pepper Feed" );
+		}
+	}
+	const char* names[ 2 ] = { "SW Pepper", "SW Pepper Feed" };
+	for( int p = 0; p < 2; ++p )
+	{
+		Check( changed[ p ][ 0 ] == 0 && changed[ p ][ 1 ] == 0,
+		       std::string( "  " ) + names[ p ] + fmt( ": the host's GL state as found after InitGL, four draws and DeInitGL (%.0f items changed on a default host, %.0f on a dirty one)", changed[ p ][ 0 ], changed[ p ][ 1 ] ) );
+		const int differ = differingBytes( pictures[ p ][ 0 ], pictures[ p ][ 1 ] );
+		Check( !pictures[ p ][ 0 ].empty() && differ == 0, std::string( "  " ) + names[ p ] + fmt( ": the dirty host's picture is the default host's (%.0f bytes differ)", differ ) );
+	}
+	glDeleteTextures( 1, &destTexture );
+	glDeleteTextures( 1, &srcTexture );
+	target.Release();
+	while( glGetError() != GL_NO_ERROR )
+	{
+	}
+}
+
+int runGlstate()
+{
+	std::printf( "the host's GL state, as each plugin found it, through InitGL, draws and DeInitGL\n" );
+	for( const auto& r : kRasters )
+	{
+		std::printf( "\n  %dx%d\n", r[ 0 ], r[ 1 ] );
+		glstateCheck( r[ 0 ], r[ 1 ], kFaultNone );
+		const int leaked = failuresOf( [ & ] { glstateCheck( r[ 0 ], r[ 1 ], kFaultLeaveBound ); } );
+		Negative( leaked > 0, fmt( "without HostGLState (v0.1.0) fails %.0f assertion(s)", leaked ) );
+	}
+	return failures == 0 ? 0 : 1;
+}
+
+//---------------------------------------------------------------------------
+// --construct: the process's first constructors of both plugins, timed, and
+// the disk untouched until InitGL. Arena 7.29 deinitialises one instance on
+// another thread while it instantiates the next and deletes the SDK's
+// prototype mid-instantiateGL behind a slow constructor. The log folder is
+// put under a path with a quote and a space in it (PEPPER_LOG_DIR), which a
+// shell command would have broken on. Run alone: it must be the first
+// construction in the process.
+//---------------------------------------------------------------------------
+int runConstruct()
+{
+	std::printf( "the constructors: quick, and no disk until InitGL\n\n" );
+	char base[] = "/tmp/pgtest-construct-XXXXXX";
+	if( mkdtemp( base ) == nullptr )
+	{
+		Check( false, "a scratch folder" );
+		return 1;
+	}
+	const std::string folder = std::string( base ) + "/Allan's logs/pepper";
+	setenv( "PEPPER_LOG_DIR", folder.c_str(), 1 );
+	auto exists = []( const std::string& path ) {
+		struct stat st {};
+		return ::stat( path.c_str(), &st ) == 0;
+	};
+
+	const auto t0  = std::chrono::steady_clock::now();
+	Pepper* mixer  = new Pepper();
+	const auto t1  = std::chrono::steady_clock::now();
+	Feed* feed     = new Feed();
+	const auto t2  = std::chrono::steady_clock::now();
+	const double a = std::chrono::duration< double, std::micro >( t1 - t0 ).count();
+	const double b = std::chrono::duration< double, std::micro >( t2 - t1 ).count();
+	Check( a < 1000.0, fmt( "  SW Pepper's first constructor takes %.0f us (under 1 ms)", a ) );
+	Check( b < 1000.0, fmt( "  SW Pepper Feed's first constructor takes %.0f us (under 1 ms)", b ) );
+	const bool before = exists( std::string( base ) + "/Allan's logs" );
+	Check( !before, "  no log folder after both constructors (the disk untouched)" );
+
+	FFGLViewportStruct viewport = { 0, 0, 64, 36 };
+	mixer->SetClockScaleForTest( 1.0 );
+	const bool initialised = mixer->InitGL( &viewport ) == FF_SUCCESS;
+	std::string log, found;
+	if( exists( folder ) )
+	{
+		if( DIR* d = opendir( folder.c_str() ) )
+		{
+			while( dirent* e = readdir( d ) )
+			{
+				const std::string name = e->d_name;
+				if( name.rfind( "pepper.", 0 ) == 0 && name.size() > 4 && name.substr( name.size() - 4 ) == ".log" )
+				{
+					std::ifstream in( folder + "/" + name );
+					log.assign( std::istreambuf_iterator< char >( in ), std::istreambuf_iterator< char >() );
+					found = name;
+				}
+			}
+			closedir( d );
+		}
+	}
+	Check( initialised && !found.empty() && log.find( "plugin loaded build=" ) != std::string::npos && log.find( "initialised" ) != std::string::npos,
+	       "  after InitGL the log is under the quoted path, with the build line and InitGL's (" + ( found.empty() ? std::string( "none" ) : found ) + ")" );
+	mixer->DeInitGL();
+	delete mixer;
+	delete feed;
+	std::error_code ignored;
+	std::filesystem::remove_all( base, ignored );
+	return failures == 0 ? 0 : 1;
+}
+
+//---------------------------------------------------------------------------
 // --set, strictly: a value is a number, all of it, or an option's element
 // name. Anything else is refused, never read as 0.
 //---------------------------------------------------------------------------
@@ -2681,6 +3354,9 @@ bool applySettings( P& plugin, unsigned count, unsigned aboutFirst, const std::v
 //   * `--pipe-src PATH` is SRC, inputTextures[1], this layer. Raw RGBA,
 //     top row first, at `--src-size` (default: the output size). A FIFO
 //     will do. Without it the `--input-b` card is held.
+//   * Every frame, in and out, is PREMULTIPLIED, as Resolume hands a mixer
+//     its inputs and takes its output; frames are uploaded as they come.
+//     (A held card is drawn straight and premultiplied on the way in.)
 //
 // Frame k is shown at k / --fps seconds (default 30), the clock the foil's
 // ripple runs on. `--script` is the cue sheet: `frame Name value`, value in
@@ -2873,10 +3549,10 @@ int runPipe( int width, int height, int srcWidth, int srcHeight, double fps, con
 			if( !readFrame( srcFd, srcIn ) )
 				break;
 			flipRows( srcIn, srcUp, srcWidth, srcHeight );
-			rig.UploadSrc( srcUp );
+			rig.UploadSrcRaw( srcUp );
 		}
 		flipRows( destIn, destUp, width, height );
-		rig.UploadDest( destUp );
+		rig.UploadDestRaw( destUp );
 		for( const Automation& track : automation )
 			rig.plugin.SetFloatParameter( track.id, valueAt( track.track, index, track.ramps ) );
 		rig.seconds = index / fps;
@@ -2919,10 +3595,16 @@ void usage()
 		"  --list            every parameter, its kind, default and range\n"
 		"  --names --mixer --additive --energy --fresnel --double --coating --falloff\n"
 		"  --polarised --geometry --ripple --opacity --pyramid --feed --mutation\n"
+		"  --alpha --handover --glstate --construct\n"
 		"                    the checks (see the top of tools/pgtest/main.cpp)\n"
+		"  --repeat N        draw every frame N times at the same host time, as Resolume does\n"
+		"  --host-clock U    s (default) or ms: ms sends the mixer time as Resolume does, milliseconds\n"
+		"                    from 88,113,550 with the unit left to the plugin's vote (a synthetic wall clock)\n"
 		"  --bench           ms/frame at 720p, 1080p and 4K (--frames N, default 30)\n"
-		"  --pipe            raw RGBA Dest frames on stdin, raw RGBA frames on stdout\n"
-		"  --pipe-src PATH   raw RGBA Src frames for --pipe (a file or FIFO); default: --input-b, held\n"
+		"  --pipe            raw RGBA Dest frames on stdin, raw RGBA frames on stdout, premultiplied\n"
+		"                    both ways, as Resolume hands and takes them\n"
+		"  --pipe-src PATH   raw RGBA Src frames for --pipe (a file or FIFO), premultiplied; default:\n"
+		"                    --input-b, held\n"
 		"  --fps N           --pipe's frame rate, for the clock (default 30)\n"
 		"  --script PATH     cues for --pipe: 'frame Name value'; standard parameters ramp, the rest step\n"
 		"  --help\n",
@@ -2953,7 +3635,8 @@ int main( int argc, char** argv )
 	std::string scriptPath, srcPath, check;
 	std::vector< std::string > settings;
 	static const char* checks[] = { "--names", "--mixer", "--additive", "--energy", "--fresnel", "--double", "--coating", "--falloff", "--polarised", "--geometry",
-		                            "--ripple", "--opacity", "--pyramid", "--feed", "--mutation" };
+		                            "--ripple", "--opacity", "--pyramid", "--feed", "--mutation", "--alpha", "--handover",
+		                            "--glstate", "--construct" };
 
 	for( int i = 1; i < argc; ++i )
 	{
@@ -3016,6 +3699,27 @@ int main( int argc, char** argv )
 		}
 		else if( argument == "--set" && hasNext )
 			settings.push_back( argv[ ++i ] );
+		else if( argument == "--repeat" && hasNext )
+		{
+			char* end       = nullptr;
+			const long many = std::strtol( argv[ ++i ], &end, 10 );
+			if( end == nullptr || *end != '\0' || many < 1 || many > 16 )
+			{
+				std::fprintf( stderr, "--repeat wants 1 to 16\n" );
+				return 2;
+			}
+			gRepeat = static_cast< int >( many );
+		}
+		else if( argument == "--host-clock" && hasNext )
+		{
+			const std::string unit = argv[ ++i ];
+			if( unit != "s" && unit != "ms" )
+			{
+				std::fprintf( stderr, "--host-clock is s or ms\n" );
+				return 2;
+			}
+			gHostMillis = unit == "ms";
+		}
 		else if( argument == "--list" )
 			wantList = true;
 		else if( argument == "--bench" )
@@ -3080,6 +3784,14 @@ int main( int argc, char** argv )
 		result = runFeed();
 	else if( check == "--mutation" )
 		result = runMutation();
+	else if( check == "--alpha" )
+		result = runAlpha();
+	else if( check == "--handover" )
+		result = runHandover();
+	else if( check == "--glstate" )
+		result = runGlstate();
+	else if( check == "--construct" )
+		result = runConstruct();
 	else if( wantBench )
 		result = runBench( frames > 0 ? frames : 30 );
 	else if( wantPipe )

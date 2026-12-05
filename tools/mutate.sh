@@ -55,7 +55,10 @@ MUTANTS=(
 	"source/Coating.cpp|const Complex ds = 1.0 + a.rs * b.rs * E|const Complex ds = 1.0 - a.rs * b.rs * E|--coating|C++: Airy's denominator for s with the echo signed wrong, + -> -"
 	"source/Coating.cpp|const Complex ris = ( -b.rs - a.rs * E ) / ds|const Complex ris = ( +b.rs - a.rs * E ) / ds|--coating|C++: the coat seen from inside the sheet without r' = -r, - -> +"
 	"source/Pepper.cpp|shader.Set( \"MaxUVSrc\", maxSrc.s, maxSrc.t );|shader.Set( \"MaxUVSrc\", maxSrc.s, maxSrc.s );|--mixer|C++: Src's MaxUV square, t -> s"
-	"source/Pepper.cpp|glActiveTexture( GL_TEXTURE0 + 1 );|glActiveTexture( GL_TEXTURE0 + 2 );|--mixer|C++: unit 2 left active after the coat's table is unbound, so Src's binding is never released, 1 -> 2"
+	"source/GLState.h|for( int unit = kUnits - 1; unit >= 0; --unit )|for( int unit = kUnits - 1; unit >= 1; --unit )|--glstate|C++: the host's texture on unit 0 never put back, 0 -> 1"
+	"source/Timing.cpp|if( moved >= 0.0 && moved < kRepeatSeconds )|if( moved >= 0.0 && moved > kRepeatSeconds )|--handover|C++: every real frame taken for a repeat draw and every repeat for a frame, < -> >"
+	"source/Timing.cpp|epoch_ += seconds - wallElapsed;|epoch_ -= seconds - wallElapsed;|--handover|C++: the hand-over's epoch moved the wrong way, + -> -"
+	"source/Shaders.cpp|c = ( Fault & kFaultStraightAlpha ) != 0 ? t.rgb * t.a : t.rgb;|c = ( Fault & kFaultStraightAlpha ) == 0 ? t.rgb * t.a : t.rgb;|--alpha|GLSL: the feed's premultiplied input multiplied by alpha again, ! -> ="
 	"source/Pepper.cpp|SourceGainFromParam( params[ PT_SOURCE_LEVEL ] ) * opacity;|SourceGainFromParam( params[ PT_SOURCE_LEVEL ] ) / opacity;|--opacity|C++: Opacity divides the source's light, * -> /"
 )
 

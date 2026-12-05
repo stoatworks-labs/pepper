@@ -1,7 +1,10 @@
 #include "Feed.h"
 
+#include "ArenaPresets.h"
+
 #include "Controls.h"
 #include "Diag.h"
+#include "GLState.h"
 #include "Rig.h"
 #include "Shaders.h"
 
@@ -12,6 +15,18 @@ using namespace ffglex;
 
 namespace pepper
 {
+
+namespace
+{
+// The preset installer logs once, from the first constructor in Resolume, which
+// can come before InitGL has opened the log: open it here (idempotent, and
+// mkdir(2) rather than a shell) rather than lose the line.
+void presetLog( const std::string& message )
+{
+	pepper::diag::init();
+	pepper::diag::info( message );
+}
+} // namespace
 
 Feed::Feed()
 {
@@ -46,11 +61,17 @@ Feed::Feed()
 		SetParamGroup( i, "About" );
 
 	FFGLLog::LogToHost( "Created Pepper Feed effect" );
-	diag::init();
+	//No diag::init() here: see Pepper's constructor. InitGL opens the log.
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder before Arena reads it. Once per process; nothing outside Resolume.
+	stoatworks::arena_presets::installBundled( &presetLog );
 }
 
 FFResult Feed::InitGL( const FFGLViewportStruct* vp )
 {
+	HostGLState hostState( ( fault & kFaultLeaveBound ) == 0 );
+	diag::init();
 	if( !shader.Compile( AssembleVertex(), AssembleFragment( kFeedFragment ) ) )
 	{
 		diag::error( "the feed shader failed to compile - the effect will do nothing" );
@@ -114,6 +135,7 @@ FFResult Feed::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 		axes[ 4 * j + 3 ] = static_cast< float >( ty );
 	}
 
+	HostGLState hostState( ( fault & kFaultLeaveBound ) == 0 );
 	ScopedShaderBinding shaderBinding( shader.GetGLID() );
 	ScopedSamplerActivation activate( 0 );
 	Scoped2DTextureBinding bind( in.Handle );
@@ -142,6 +164,7 @@ FFResult Feed::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 
 FFResult Feed::DeInitGL()
 {
+	HostGLState hostState( ( fault & kFaultLeaveBound ) == 0 );
 	shader.FreeGLResources();
 	quad.Release();
 	return FF_SUCCESS;

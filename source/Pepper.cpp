@@ -3,6 +3,7 @@
 #include "Coating.h"
 #include "Controls.h"
 #include "Diag.h"
+#include "GLState.h"
 #include "Shaders.h"
 
 #include <algorithm>
@@ -165,13 +166,21 @@ Pepper::Pepper()
 
 	FFGLLog::LogToHost( "Created Pepper mixer" );
 
-	diag::init();
+	//No diag::init() here: Arena 7.29 deinitialises one instance on another
+	//thread while it instantiates the next, and deletes the SDK's prototype
+	//mid-instantiateGL behind a slow constructor. The log's folder and file
+	//wait for InitGL (`pgtest --construct`).
 	instance = ++gInstances;
 }
 
 //---------------------------------------------------------------------------
 FFResult Pepper::InitGL( const FFGLViewportStruct* vp )
 {
+	//The shader's compile and the quad's scoped bindings leave the host's
+	//program, vertex array and array buffer at 0, the coat table's binding
+	//the active unit's texture (pgtest --glstate).
+	HostGLState hostState( ( fault & kFaultLeaveBound ) == 0 );
+	diag::init();
 	diag::info( std::string( "GL vendor=" ) + glStringOrUnknown( GL_VENDOR ) + " renderer=" + glStringOrUnknown( GL_RENDERER )
 	            + " version=" + glStringOrUnknown( GL_VERSION ) );
 
@@ -275,6 +284,7 @@ FFResult Pepper::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 		++opacityLines;
 	}
 
+	clock.SetFaultsForTest( ( fault & kFaultRepeatAdvance ) != 0, ( fault & kFaultCrossClock ) != 0 );
 	const double seconds = clock.Tick();
 
 	//-----------------------------------------------------------------
@@ -327,6 +337,9 @@ FFResult Pepper::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	// again before the scoped objects unwind (pgtest --mixer checks that
 	// all three units come back empty, with unit 0 active).
 	//-----------------------------------------------------------------
+	//The host's state, saved before any scoped binding and put back after
+	//they unwind (GLState.h).
+	HostGLState hostState( ( fault & kFaultLeaveBound ) == 0 );
 	ScopedShaderBinding shaderBinding( shader.GetGLID() );
 	ScopedSamplerActivation activateDest( 0 );
 	Scoped2DTextureBinding bindDest( dest.Handle );
@@ -471,6 +484,7 @@ void Pepper::UpdateCoatTable( const rig::Setup& s )
 //---------------------------------------------------------------------------
 FFResult Pepper::DeInitGL()
 {
+	HostGLState hostState( ( fault & kFaultLeaveBound ) == 0 );
 	if( frames > 0 )
 		diag::info( "DeInitGL after " + std::to_string( frames ) + " frames, last Opacity " + std::to_string( params[ PT_OPACITY ] )
 		            + " (instance #" + std::to_string( instance ) + ")" );

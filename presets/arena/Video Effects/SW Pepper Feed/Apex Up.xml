@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Preset name="Apex Up" uniqueId="PG02" className="SW Pepper Feed">
+  <versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29" microVersion="0" revision="33052"/>
+  <RenderPass name="SW Pepper Feed" type="DryWetEffect" uniqueTypeId="PG02" uniqueId="5026655244809" baseType="DryWetEffect">
+    <Params name="Params">
+    </Params>
+    <RenderPass name="SW Pepper Feed" type="FFGLEffect" uniqueTypeId="PG02" uniqueId="8817054594738" baseType="Effect" dwType="Effect">
+      <Params name="Params">
+        <ParamChoice name="Sides" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamRange name="Centre" T="DOUBLE" default="0.4000000059604645" value="0.4">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Mount" T="FLOAT" default="0" value="1" storeChoices="0"/>
+      </Params>
+      <FFGLPlugin name="FFGLPlugin" uniqueId="PG02"/>
+    </RenderPass>
+  </RenderPass>
+</Preset>

@@ -97,6 +97,29 @@ public:
 		clock.SetScaleForTest( scale );
 	}
 
+	/// A harness that sends time as Resolume does (milliseconds, unit not
+	/// declared) feeds the vote a synthetic wall clock, in seconds; negative
+	/// reads the steady clock again.
+	void SetWallClockForTest( double seconds )
+	{
+		clock.SetWallForTest( seconds );
+	}
+
+	/// The unit the clock settled on (0 while undecided), the seconds the
+	/// last frame was drawn at, and whether it was a repeat draw.
+	double ClockScaleForTest() const
+	{
+		return clock.Scale();
+	}
+	double ElapsedForTest() const
+	{
+		return clock.Elapsed();
+	}
+	bool RepeatedForTest() const
+	{
+		return clock.Repeated();
+	}
+
 	/// In the order the host shows them.
 	///
 	/// **Index 0 is sacrificial.** Resolume Arena 7.27.1 does not expose a

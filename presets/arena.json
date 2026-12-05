@@ -1,0 +1,51 @@
+{
+  "SW Pepper Feed": {
+    "kind": "effect",
+    "uid": "PG02",
+    "keep": [
+      "Opacity"
+    ],
+    "presets": [
+      {
+        "name": "Three-Sided",
+        "params": {
+          "Sides": "Three",
+          "Centre": 0.4,
+          "Mount": "Screen Below"
+        }
+      },
+      {
+        "name": "Apex Up",
+        "params": {
+          "Sides": "Four",
+          "Centre": 0.4,
+          "Mount": "Screen Above"
+        }
+      },
+      {
+        "name": "Three-Sided Apex Up",
+        "params": {
+          "Sides": "Three",
+          "Centre": 0.4,
+          "Mount": "Screen Above"
+        }
+      },
+      {
+        "name": "Small Top",
+        "params": {
+          "Sides": "Four",
+          "Centre": 0.1,
+          "Mount": "Screen Below"
+        }
+      },
+      {
+        "name": "Wide Top",
+        "params": {
+          "Sides": "Four",
+          "Centre": 0.8,
+          "Mount": "Screen Below"
+        }
+      }
+    ]
+  }
+}

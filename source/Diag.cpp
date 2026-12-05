@@ -58,15 +58,12 @@ std::string logDirectory()
 #endif
 }
 
-/// Make the log directory, WITHOUT a shell.
+/// Make the log directory, WITHOUT a shell: mkdir(2) one level at a time.
 ///
-/// This used to be `std::system( "mkdir -p ..." )`, which was harmless while
-/// it only ran when a plugin instance was created. It is now also reached
-/// from a file-scope constructor -- i.e. from inside dlopen, on whichever of
-/// the host's threads is scanning the plugin folder -- and fork() from there
-/// can inherit a malloc lock held by another thread and hang the child before
-/// it ever reaches exec. mkdir() is a syscall and has no such problem. It is
-/// also the end of quoting a path into a shell command.
+/// This used to be `std::system( "mkdir -p ..." )`: a fork and an exec of
+/// /bin/sh (3-8 ms across the fleet), broken by a quote anywhere in the path,
+/// and a fork from a host's thread can inherit a malloc lock held by another
+/// and hang the child before it reaches exec.
 void createDirectories( const std::string& path )
 {
 #if defined( _WIN32 )
@@ -104,11 +101,28 @@ std::string timestamp( const char* format )
 	return buffer;
 }
 
+/// The folder, the file's name and the build line. Under g_mutex.
+void openLog()
+{
+	const std::string directory = logDirectory();
+	createDirectories( directory );
+#if defined( _WIN32 )
+	g_path = directory + "\\" + kAppName + "." + timestamp( "%Y-%m-%d" ) + ".log";
+#else
+	g_path = directory + "/" + kAppName + "." + timestamp( "%Y-%m-%d" ) + ".log";
+#endif
+	g_ready = true;
+	std::ofstream file( g_path, std::ios::app );
+	if( file )
+		file << timestamp( "%Y-%m-%dT%H:%M:%S" ) << " INFO  " << kAppName << ": plugin loaded build=" << __DATE__ << " " << __TIME__
+		     << std::endl;
+}
+
 void write( const char* level, const std::string& message )
 {
 	std::lock_guard<std::mutex> lock( g_mutex );
 	if( !g_ready )
-		return;
+		openLog();
 
 	// Opened and closed per line rather than held open. An effect logs a
 	// handful of lines per session, and a plugin holding a file handle open
@@ -124,22 +138,15 @@ void write( const char* level, const std::string& message )
 
 void init()
 {
-	{
-		std::lock_guard<std::mutex> lock( g_mutex );
-		if( g_ready )
-			return;
-
-		const std::string directory = logDirectory();
-		createDirectories( directory );
-#if defined( _WIN32 )
-		g_path = directory + "\\" + kAppName + "." + timestamp( "%Y-%m-%d" ) + ".log";
-#else
-		g_path = directory + "/" + kAppName + "." + timestamp( "%Y-%m-%d" ) + ".log";
-#endif
-		g_ready = true;
-	}
-
-	info( std::string( "plugin loaded build=" ) + __DATE__ + " " + __TIME__ );
+	//Called from InitGL, never from a constructor: Arena 7.29 deinitialises
+	//one instance on another thread while it instantiates the next, and
+	//deletes the SDK's prototype mid-instantiateGL behind a slow constructor.
+	//The constructors used to call this, which made the folder and appended
+	//the build line on every process's first instance (`pgtest --construct`).
+	//Any line logged before it opens the log the same way.
+	std::lock_guard<std::mutex> lock( g_mutex );
+	if( !g_ready )
+		openLog();
 }
 
 void info( const std::string& message )

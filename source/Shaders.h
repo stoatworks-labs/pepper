@@ -55,7 +55,10 @@ enum Fault : int
 	kFaultFalloffOff   = 1 << 16,///< the screen's falloff ignored -- --falloff
 	kFaultAboveAsBelow = 1 << 17,///< Mount Above with Below's picture maps and feed (CPU) -- --geometry, --pyramid, --feed
 	kFaultClockwise    = 1 << 18,///< the polarisation angle taken clockwise: 45 and 135 swapped (CPU, the rig) -- --fresnel
-	kFaultLeaveBound   = 1 << 19,///< the coat's table left bound on unit 2, unit 2 left active (CPU) -- --mixer
+	kFaultLeaveBound   = 1 << 19,///< the coat's table left bound on unit 2, unit 2 left active, and no HostGLState (CPU) -- --mixer, --glstate
+	kFaultRepeatAdvance = 1 << 20,///< the clock steps on every draw, a repeat of the same instant too (CPU) -- --handover
+	kFaultCrossClock   = 1 << 21,///< the wall-to-host hand-over stepped ACROSS the two clocks (CPU) -- --handover
+	kFaultStraightAlpha = 1 << 22,///< inputs taken as straight (multiplied by alpha again) and the output straight (v0.1.0) -- --alpha
 };
 
 } // namespace pepper

@@ -34,7 +34,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dirent.h>
 #include <fcntl.h>
+#include <filesystem>
+#include <sys/stat.h>
 #include <fstream>
 #include <functional>
 #include <map>
@@ -49,6 +52,18 @@ namespace
 {
 int failures = 0;
 bool quiet   = false;
+
+/// `--repeat N`: every frame a rig renders is drawn N times at the same host
+/// time, as Resolume draws an instant for the preview, the output and the
+/// thumbnails. `--host-clock ms`: the mixer is sent time as Resolume sends it,
+/// milliseconds from kHostOriginMs with the unit undeclared, and the clock's
+/// vote is fed a synthetic wall clock (the frame's own seconds, each repeat
+/// kRepeatWallStep later). Both change nothing a check asserts: verify.sh
+/// compares the pictures.
+int gRepeat      = 1;
+bool gHostMillis = false;
+constexpr double kHostOriginMs   = 88113550.0;///< Arena 7.29 on a Mac a minute after launch (24.5 h)
+constexpr double kRepeatWallStep = 0.004;     ///< a repeat drawn 4 ms after the instant's first draw
 
 void Check( bool ok, const std::string& what )
 {
@@ -677,11 +692,29 @@ struct Target
 	}
 };
 
-void upload( GLuint texture, int w, int h, const Image& bottomUp )
+void uploadRaw( GLuint texture, int w, int h, const Image& bottomUp )
 {
 	glBindTexture( GL_TEXTURE_2D, texture );
 	glTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, bottomUp.data() );
 	glBindTexture( GL_TEXTURE_2D, 0 );
+}
+
+/// A card is drawn in straight colour; Resolume hands every FFGL input
+/// premultiplied (a mixer's Dest measured in Arena 7.29 and 7.27.1; an
+/// effect's input and every clip the same), so it is premultiplied on the
+/// way in, to the byte, as an 8-bit pipeline would.
+Image premultiplied( const Image& straight )
+{
+	Image out( straight );
+	for( size_t i = 0; i + 3 < out.size(); i += 4 )
+		for( int c = 0; c < 3; ++c )
+			out[ i + c ] = static_cast< unsigned char >( ( straight[ i + c ] * straight[ i + 3 ] + 127 ) / 255 );
+	return out;
+}
+
+void upload( GLuint texture, int w, int h, const Image& bottomUp )
+{
+	uploadRaw( texture, w, h, premultiplied( bottomUp ) );
 }
 
 //---------------------------------------------------------------------------
@@ -701,6 +734,8 @@ struct MixRig
 	bool ready                     = false;
 	bool primed                    = false;
 	double seconds                 = 0.0;
+	int repeat                     = gRepeat;    ///< draws of each instant
+	bool hostMillis                = gHostMillis;///< time as Resolume sends it
 
 	bool Init( int outW, int outH, InputSpec dest, InputSpec src, bool floatOutput = false, int fault = 0, const char* fragment = nullptr )
 	{
@@ -708,7 +743,7 @@ struct MixRig
 		srcSpec  = src;
 		plugin.SetFaultForTest( fault );
 		plugin.SetFragmentShaderForTest( fragment );
-		plugin.SetClockScaleForTest( 1.0 );
+		plugin.SetClockScaleForTest( hostMillis ? 0.0 : 1.0 );
 
 		FFGLViewportStruct viewport = {};
 		viewport.width              = static_cast< FFUInt32 >( outW );
@@ -756,6 +791,17 @@ struct MixRig
 		upload( srcTexture, srcSpec.usedW, srcSpec.usedH, bottomUp );
 	}
 
+	/// Frames that are premultiplied already (the pipe's), as they come.
+	void UploadDestRaw( const Image& bottomUp )
+	{
+		uploadRaw( destTexture, destSpec.usedW, destSpec.usedH, bottomUp );
+	}
+
+	void UploadSrcRaw( const Image& bottomUp )
+	{
+		uploadRaw( srcTexture, srcSpec.usedW, srcSpec.usedH, bottomUp );
+	}
+
 	bool Set( const std::string& name, float value )
 	{
 		return setByName( plugin, Pepper::PT_COUNT, name, value );
@@ -767,13 +813,24 @@ struct MixRig
 	bool Render()
 	{
 		if( !primed && seconds != 0.0 )
+			Draw( 0.0, 0 );
+		primed  = true;
+		bool ok = true;
+		for( int r = 0; r < std::max( 1, repeat ); ++r )
+			ok = Draw( seconds, r ) && ok;
+		return ok;
+	}
+
+	/// One draw at `at` seconds: draw r of that instant.
+	bool Draw( double at, int r )
+	{
+		if( hostMillis )
 		{
-			plugin.SetTime( 0.0 );
-			out.Begin();
-			plugin.ProcessOpenGL( &process );
+			plugin.SetWallClockForTest( at + r * kRepeatWallStep );
+			plugin.SetTime( kHostOriginMs + at * 1000.0 );
 		}
-		primed = true;
-		plugin.SetTime( seconds );
+		else
+			plugin.SetTime( at );
 		out.Begin();
 		return plugin.ProcessOpenGL( &process ) == FF_SUCCESS;
 	}
@@ -873,8 +930,13 @@ struct FeedRig
 
 	bool Render()
 	{
-		out.Begin();
-		return plugin.ProcessOpenGL( &process ) == FF_SUCCESS;
+		bool ok = true;
+		for( int r = 0; r < std::max( 1, gRepeat ); ++r )
+		{
+			out.Begin();
+			ok = plugin.ProcessOpenGL( &process ) == FF_SUCCESS && ok;
+		}
+		return ok;
 	}
 
 	~FeedRig()

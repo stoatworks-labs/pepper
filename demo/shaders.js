@@ -40,6 +40,7 @@ const int kFaultRotatedArms = 2048;
 const int kFaultLastOnly    = 4096;
 const int kFaultCoatSymmetric = 8192;
 const int kFaultFalloffOff  = 65536;
+const int kFaultStraightAlpha = 4194304;
 
 uniform int Fault;
 
@@ -120,8 +121,10 @@ void main()
 	if( feedLookup( p, cuv ) )
 	{
 		vec4 t = textureLod( InputTexture, clamp( cuv, HalfTexel, 1.0 - HalfTexel ) * MaxUV, 0.0 );
-		//The clip over black: a screen's transparent is unlit.
-		c = t.rgb * t.a;
+		//The clip over black: a screen's transparent is unlit. An effect's
+		//input is premultiplied, so that is its colour as it comes; times
+		//alpha again, a keyed clip's soft edge went dark (the negative control).
+		c = ( Fault & kFaultStraightAlpha ) != 0 ? t.rgb * t.a : t.rgb;
 	}
 	//Opaque everywhere. A real screen emits black; transparency here would
 	//put the layers below on the pyramid's screen.
@@ -415,8 +418,9 @@ void coated( float cosi, out Coef R, out Coef Ri, out Coef T )
 }
 
 //What the screen emits at P, before the source's gain; false off the screen.
-//The screen shows the picture over black (rgb x alpha, as a host composites
-//it), and emits that signal as light.
+//The screen shows the picture over black, and emits that signal as light.
+//Src arrives premultiplied, as every layer in Resolume's pipeline does, so
+//the picture over black is its colour as it comes.
 bool screenAt( vec3 P, out vec3 L )
 {
 	vec4 r = ScreenRect;
@@ -439,7 +443,7 @@ bool screenAt( vec3 P, out vec3 L )
 	if( lit )
 	{
 		vec4 t = textureLod( TextureSrc, clamp( tuv, HalfTexelSrc, 1.0 - HalfTexelSrc ) * MaxUVSrc, 0.0 );
-		c      = toLight( t.rgb * t.a );
+		c      = toLight( ( Fault & kFaultStraightAlpha ) != 0 ? t.rgb * t.a : t.rgb );
 	}
 	L = SourceBlack + ( 1.0 - SourceBlack ) * c;
 	return true;
@@ -622,7 +626,10 @@ void main()
 	destW *= 0.25;
 	screenW *= 0.25;
 
-	vec3 stage = toLight( dest.rgb * dest.a ) * StageGain;
+	//Dest arrives premultiplied (measured in Arena 7.29 and 7.27.1): the
+	//stage over black is its colour as it comes.
+	bool straight = ( Fault & kFaultStraightAlpha ) != 0;
+	vec3 stage    = toLight( straight ? dest.rgb * dest.a : dest.rgb ) * StageGain;
 	vec3 P     = destW * stage + light;
 	if( ( Fault & kFaultAlphaOver ) != 0 )
 		P = destW * stage * max( 0.0, 1.0 - 8.0 * screenW ) + light;
@@ -632,8 +639,15 @@ void main()
 	//Light clips at white, channel by channel, as a camera's would.
 	vec3 shown = toSignal( min( P, vec3( 1.0 ) ) );
 	//Opaque wherever the stage is; a ghost over a transparent layer carries
-	//its own alpha, so that over black it is exactly this signal.
+	//its own alpha, so that over black it is exactly this signal. Written
+	//premultiplied, as a blend mode's output is the composite the next
+	//layer up is handed as ITS Dest: every channel is at most alpha. As
+	//straight colour (shown / a, the negative control) Resolume would
+	//brighten a ghost over transparency to full white.
 	float a   = clamp( max( dest.a, maxOf( shown ) ), 0.0, 1.0 );
-	fragColor = a > 0.0 ? vec4( shown / a, a ) : vec4( 0.0 );
+	if( straight )
+		fragColor = a > 0.0 ? vec4( shown / a, a ) : vec4( 0.0 );
+	else
+		fragColor = vec4( shown, a );
 }
 `;

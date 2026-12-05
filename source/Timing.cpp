@@ -25,11 +25,32 @@ void Clock::Observe( double hostTime )
 
 double Clock::Tick()
 {
-	const double wallNow = wallSeconds();
+	repeated_            = false;
+	const double wallNow = wallOverride_ >= 0.0 ? wallOverride_ : wallSeconds();
 	if( wallStart_ < 0.0 )
 		wallStart_ = wallNow;
 
-	if( scale_ == 0.0 && raw_ >= 0.0 && lastRaw_ >= 0.0 && lastWall_ >= 0.0 )
+	//A repeat: the host drawing an instant it has already drawn. The clock
+	//holds, and so do the vote's last readings (Timing.h). In the host's own
+	//unit until it is known: a real frame moves it by milliseconds either way.
+	if( !advanceOnRepeat_ && epochSet_ && raw_ >= 0.0 && lastRaw_ >= 0.0 )
+	{
+		const double moved = ( raw_ - lastRaw_ ) * ( scale_ != 0.0 ? scale_ : 1.0 );
+		if( moved >= 0.0 && moved < kRepeatSeconds )
+		{
+			if( repeatRun_ < kMaxRepeats )
+			{
+				++repeatRun_;
+				repeated_ = true;
+				return elapsed;
+			}
+		}
+		else
+			repeatRun_ = 0;
+	}
+
+	const bool voting = scale_ == 0.0;
+	if( voting && raw_ >= 0.0 && lastRaw_ >= 0.0 && lastWall_ >= 0.0 )
 	{
 		const double hostDelta = raw_ - lastRaw_;
 		const double wallDelta = wallNow - lastWall_;
@@ -54,7 +75,8 @@ double Clock::Tick()
 
 	//Until the unit is settled -- and for a host that never calls SetTime --
 	//run on the real clock: wrong in origin but right in rate.
-	const double seconds = ( raw_ >= 0.0 && scale_ != 0.0 ) ? raw_ * scale_ : wallNow - wallStart_;
+	const double wallElapsed = wallNow - wallStart_;
+	const double seconds     = ( raw_ >= 0.0 && scale_ != 0.0 ) ? raw_ * scale_ : wallElapsed;
 
 	//The epoch. Everything downstream is a difference, so the absolute value
 	//of the host's clock never reaches the arithmetic -- see Timing.h.
@@ -63,11 +85,16 @@ double Clock::Tick()
 		epoch_    = seconds;
 		epochSet_ = true;
 	}
+	else if( voting && scale_ != 0.0 && !crossClock_ )
+	{
+		//The hand-over: the epoch was a wall reading, and from here the
+		//seconds are the host's. Moving it by the difference of the two
+		//origins makes this frame's step the wall's own (Timing.h).
+		epoch_ += seconds - wallElapsed;
+	}
 
 	elapsed = seconds - epoch_;
 	return elapsed;
 }
-
-
 
 } // namespace pepper::timing

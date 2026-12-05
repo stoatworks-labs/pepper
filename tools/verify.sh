@@ -22,13 +22,22 @@
 #                 below or above; the foil's spectrum at
 #                 the membrane's modes; Opacity is the source's light; the
 #                 pyramid's faces and the feed's arms; and one character of
-#                 the shipped GLSL mutated
+#                 the shipped GLSL mutated. Then the host's side: inputs
+#                 premultiplied in and the mixer's output premultiplied out;
+#                 the clock as Resolume sends it (milliseconds, the vote's
+#                 hand-over, repeat draws); the host's GL state as found
+#                 after InitGL, every draw and DeInitGL; and constructors
+#                 that touch no disk
 #   software      the same suites on Apple's software renderer, which is what
 #                 a GPU-less runner gets: a check calibrated on this Mac's GPU
 #                 fails here before it fails anywhere else
 #   sweep         does every control of both plugins change the picture
 #   pipe          the filming mode: N frames in, N out; a standard parameter
 #                 ramps and a boolean steps; a closed stdout is exit 1
+#   repeat draws  Resolume draws each instant two or more times and sends
+#                 milliseconds: a fast foil filmed that way, drawn once and
+#                 three times per frame, is the same bytes, and the same
+#                 frames as a seconds clock films
 #   registration  does each bundle contain a plugin at all -- a file-scope
 #                 CFFGLPluginInfo nothing names, which a linker may drop
 #                 while still producing a bundle that loads and exports
@@ -120,7 +129,7 @@ else
 fi
 
 PGTEST="$BUILD/pgtest"
-SUITES="names mixer additive energy fresnel double coating falloff polarised geometry ripple opacity pyramid feed mutation"
+SUITES="names mixer additive energy fresnel double coating falloff polarised geometry ripple opacity pyramid feed mutation alpha handover glstate construct"
 
 step "suites"
 for t in $SUITES; do
@@ -205,6 +214,53 @@ if [ "$status" -eq 1 ]; then
 	pass "a closed stdout is exit 1 (SIGPIPE ignored)"
 else
 	fail "a closed stdout gave exit $status, expected 1"
+fi
+rm -rf "$tmp"
+
+#---------------------------------------------------------------------------
+# Repeat draws. Resolume draws each instant two or more times (the preview,
+# the output, the thumbnails) with SetTime repeating the same time, and it
+# sends milliseconds, so the clock's unit is voted on and the wall clock
+# runs until then. A repeat must not move the clock: before the guard, the
+# vote's first frames ran on the wall BETWEEN one instant's draws, and the
+# preview's foil and the output's disagreed. And the frame the vote settles
+# on must step by the wall's own step: it used to step across the two
+# clocks, ~88,000 s, and the foil jumped. So a fast foil, filmed as
+# Resolume drives it (--host-clock ms), drawn once and three times per frame
+# (each repeat 4 ms of wall time later), must be the same bytes; and the
+# same frames, within a level, as the seconds clock films.
+#---------------------------------------------------------------------------
+step "repeat draws"
+W=160; H=90; FRAME=$(( W * H * 4 ))
+tmp=$( mktemp -d )
+film() {
+	head -c $(( FRAME * 30 )) /dev/zero | LC_ALL=C tr '\000' '\100' | "$PGTEST" --pipe --size ${W}x${H} \
+		--set "Ripple=1" --set "Ripple Speed=1" "$@" 2>/dev/null
+}
+film --host-clock ms > "$tmp/once.rgba"
+film --host-clock ms --repeat 3 > "$tmp/thrice.rgba"
+film > "$tmp/seconds.rgba"
+if [ -s "$tmp/once.rgba" ] && cmp -s "$tmp/once.rgba" "$tmp/thrice.rgba"; then
+	pass "30 frames drawn once and three times at Resolume's clock: the same bytes"
+else
+	fail "drawn three times per frame, the pipe differs from once ($( cmp -l "$tmp/once.rgba" "$tmp/thrice.rgba" 2>/dev/null | wc -l | tr -d ' ' ) bytes)"
+fi
+verdict=$( python3 - "$tmp/once.rgba" "$tmp/seconds.rgba" <<'PY'
+import sys
+a = open( sys.argv[ 1 ], "rb" ).read(); b = open( sys.argv[ 2 ], "rb" ).read()
+worst = max( abs( x - y ) for x, y in zip( a, b ) ) if a and len( a ) == len( b ) else 255
+print( ( "ok " if worst <= 1 else "bad " ) + str( worst ) )
+PY
+)
+case "$verdict" in
+	ok*) pass "Resolume's milliseconds film what seconds film (worst ${verdict#ok } level)" ;;
+	*)   fail "Resolume's milliseconds film other frames than seconds (worst ${verdict#bad } levels): the hand-over" ;;
+esac
+if "$PGTEST" --ripple --host-clock ms --repeat 3 >"$LOGS/ripple-repeat.txt" 2>&1; then
+	pass "pgtest --ripple at Resolume's clock, every frame drawn three times"
+else
+	grep -E '^ *FAIL' "$LOGS/ripple-repeat.txt" | head -3 | sed 's/^/        /'
+	fail "pgtest --ripple --host-clock ms --repeat 3"
 fi
 rm -rf "$tmp"
 
@@ -351,6 +407,12 @@ if [ "$pin" = "b1afaf9" ]; then
 else
 	fail "external/ffgl is at '$pin', not the fleet's b1afaf9"
 fi
+
+step "Arena presets"
+KIT="${ARENA_PRESETS_KIT:-$HOME/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py}"
+if [[ ! -f "$KIT" ]]; then printf '   skipped: no kit at %s -- presets/arena/**.xml is UNCHECKED\n' "$KIT"
+elif python3 "$KIT" build . --check >/dev/null 2>&1; then pass "presets/arena/**.xml agrees with presets/arena.json"
+else fail "presets/arena/**.xml is stale: run $KIT build ."; fi
 
 step "bench"
 "$PGTEST" --bench --frames 30 2>&1 | sed -n '2,12p' | sed 's/^/   /'

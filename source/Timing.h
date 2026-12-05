@@ -35,7 +35,32 @@ public:
 
 	/// Advance to this frame. Must be called once per ProcessOpenGL, after
 	/// Observe. Returns seconds since the epoch.
+	///
+	/// **A repeat draw does not advance.** Resolume draws each instant two
+	/// or more times (the preview, the output, the thumbnails) with SetTime
+	/// repeating the same time. A draw whose host time moved by less than
+	/// kRepeatSeconds (and not backwards) returns the last result, and the
+	/// vote's readings stay where the instant's first draw left them, for up
+	/// to kMaxRepeats in a row; more than that is a host clock that has
+	/// stopped, and every call counts again. Without it, until the unit was
+	/// settled the clock ran on the wall BETWEEN the draws of one instant,
+	/// so the preview's foil and the output's disagreed.
+	///
+	/// **The hand-over keeps the step.** Until the unit is settled the clock
+	/// runs on the wall; the frame it settles, the epoch moves by the
+	/// difference of the two clocks' origins, so that frame steps by the
+	/// wall's own step. It used to step ACROSS the two (Resolume's ~1e5 s
+	/// against a few wall frames), and the foil's ripple jumped once.
 	double Tick();
+
+	/// True when the last Tick was a repeat draw of an instant already drawn.
+	bool Repeated() const
+	{
+		return repeated_;
+	}
+
+	static constexpr double kRepeatSeconds = 0.0005;
+	static constexpr int kMaxRepeats       = 8;
 
 	/// Seconds since the epoch, as of the last Tick.
 	double Elapsed() const
@@ -54,6 +79,22 @@ public:
 	double Scale() const
 	{
 		return scale_;
+	}
+
+	/// The wall clock's reading, in seconds, for a harness that sends time
+	/// as Resolume does (the vote measures the host's steps against the
+	/// wall's). Negative reads the steady clock again.
+	void SetWallForTest( double seconds )
+	{
+		wallOverride_ = seconds;
+	}
+
+	/// The negative controls (pepper::Fault): every draw a step, and the
+	/// hand-over taken across the two clocks.
+	void SetFaultsForTest( bool advanceOnRepeat, bool crossClock )
+	{
+		advanceOnRepeat_ = advanceOnRepeat;
+		crossClock_      = crossClock;
 	}
 
 	bool Observed() const
@@ -83,6 +124,11 @@ private:
 	int secondsVotes_  = 0;
 	int millisVotes_   = 0;
 	double elapsed     = 0.0;
+	double wallOverride_ = -1.0;
+	int repeatRun_       = 0;
+	bool repeated_       = false;
+	bool advanceOnRepeat_ = false;
+	bool crossClock_      = false;
 };
 
 } // namespace pepper::timing
