@@ -25,7 +25,7 @@
 > Arena on macOS. On Windows, v0.1.0 in Resolume Arena 7.27.1 (software
 > rendering, no GPU) loaded both plugins, offered SW Pepper as a Blend Mode,
 > hid Linear Light and drove its Opacity from the layer fader, and SW Pepper
-> Feed passed the fleet's Arena gate; v0.1.1 on Windows: WINDOWS_PENDING.
+> Feed passed the fleet's Arena gate; v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 5 presets exactly; the gate passed 9 checks and failed none.
 > Check it in your own rig before trusting it in a show.
 
 Pepper's ghost — a sheet of glass or foil reflecting a hidden screen over the
@@ -470,7 +470,7 @@ of it the software renderer.
   Arena's REST API** (above): it loads, and its presets list, recall and draw as
   stills. **SW Pepper, the mixer, has never been driven in Resolume on macOS**,
   and the mixer has not run in Resolume on a GPU. v0.1.1 on Windows:
-  WINDOWS_PENDING.
+  Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 5 presets exactly; the gate passed 9 checks and failed none.
 - **No frame of SW Pepper's output in Resolume has been captured.** Arena's REST
   API serves no picture of a mixer, so the Windows probe shows it loading,
   compiling and taking its controls, not drawing the right ghost. The ghost is

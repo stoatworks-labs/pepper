@@ -9,7 +9,7 @@ Arena presets and the host fixes). v0.1.0 was loaded in Resolume Arena 7.27.1
 on Windows (AGENTS.md, "What Pepper showed in Arena"); on macOS only SW Pepper
 Feed has met Arena (v0.1.1 in 7.29, through REST: presets listed, recalled and
 drawn as stills). The mixer has not been driven in Arena on macOS. v0.1.1 on
-Windows: WINDOWS_PENDING.
+Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 5 presets exactly; the gate passed 9 checks and failed none.
 
 | | id | display name | bundle | type |
 | --- | --- | --- | --- | --- |
@@ -247,7 +247,7 @@ and every check but `--construct` carries its own negative control
   moving. **The mixer has not been driven in Arena on macOS.** On Windows
   (v0.1.0, Arena 7.27.1, llvmpipe) the Feed passed the Arena gate and the mixer
   was probed by REST and its log; no frame of the mixer's picture there has
-  been captured. v0.1.1 on Windows: WINDOWS_PENDING.
+  been captured. v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 5 presets exactly; the gate passed 9 checks and failed none.
 - What Arena expects of a mixer's output alpha is assumed (premultiplied, the
   fleet's convention), not measured.
 - CI (`.github/workflows/ci.yml`) builds macOS and Windows on every push and

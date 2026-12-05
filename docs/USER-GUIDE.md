@@ -44,7 +44,7 @@ dimmed to about 0.87 by the foil even where there's no ghost.*
 > in Resolume Arena 7.27.1 on software rendering (no GPU), v0.1.0's plugins both
 > load; SW Pepper is offered as a Blend Mode, hides Linear Light, and takes its
 > Opacity from the layer's fader; and SW Pepper Feed passes the fleet's Arena
-> check, every control moving the picture. v0.1.1 on Windows: WINDOWS_PENDING.
+> check, every control moving the picture. v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 5 presets exactly; the gate passed 9 checks and failed none.
 > Nobody has yet captured a frame of SW Pepper's ghost inside Resolume.
 > **Try it on a spare layer first**, and shout if anything misbehaves.
 >
@@ -396,7 +396,7 @@ Resolume.
   exactly and drawn as stills on a test picture; nobody has watched it moving in
   Arena's window. SW Pepper, the mixer, hasn't been driven in Arena on macOS, and the
   v0.1.1 fixes are proven by the harness, not in Resolume. v0.1.1 on Windows:
-  WINDOWS_PENDING.
+  Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 5 presets exactly; the gate passed 9 checks and failed none.
 - **Haze, scattering and dust** on the foil aren't modelled. They'd need a blurred copy
   of each picture and a render pass the plugin doesn't have.
 - **Birefringence** of drawn PET film isn't modelled. It shows only through a

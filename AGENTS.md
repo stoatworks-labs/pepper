@@ -23,7 +23,7 @@ the traps: premultiplied alpha, the repeat guard and the clock hand-over,
   Windows, a CI build of v0.1.0 was loaded into Resolume Arena 7.27.1 on
   win-lab (software rendering, no GPU): the Feed passed the fleet's Arena gate
   twice, and the mixer was probed by hand ("What Pepper showed in Arena").
-  v0.1.1 on Windows: WINDOWS_PENDING.
+  v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 5 presets exactly; the gate passed 9 checks and failed none.
 - It started in tranche four, from IDEAS.md. The spec is
   `~/Projects/resolume/specs/SPEC-pepper.md`.
 
@@ -764,7 +764,7 @@ step included.
   Blend Mode, hides Linear Light and drives Opacity from the fader ("What
   Pepper showed in Arena"). On macOS only the Feed has met Arena (v0.1.1,
   REST). No frame of SW Pepper's output in Arena was captured. v0.1.1 on
-  Windows: WINDOWS_PENDING.
+  Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 5 presets exactly; the gate passed 9 checks and failed none.
 - **The v0.1.1 fixes in Resolume.** The repeat guard, the hand-over,
   `HostGLState`, the alpha and the quiet constructors are proven by the
   harness against what Arena is known to do, not watched in Arena. **What
@@ -841,7 +841,7 @@ listed and applied exactly"); `arena_presets.py shots` drew each as a still on
 a test picture into a contact sheet. `arena_presets.py harvest` read the
 control list into `presets/arena-schema.json` (Arena's Opacity, Sides, Centre,
 Mount). Nothing was watched moving, and **SW Pepper, the mixer, was not driven**
-in this round. v0.1.1 on Windows: WINDOWS_PENDING.
+in this round. v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 5 presets exactly; the gate passed 9 checks and failed none.
 
 ## The browser demo (2026-11-02)
 
