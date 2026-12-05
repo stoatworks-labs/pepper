@@ -368,7 +368,7 @@ third size.
     ./build/pgtest --alpha                 a keyed input is that input over black; the output premultiplied
     ./build/pgtest --handover              Resolume's clock: milliseconds, the unit vote, repeat draws
     ./build/pgtest --glstate               the host's GL state as each plugin found it
-    ./build/pgtest --construct             the constructors are quick and touch no disk
+    ./build/pgtest --construct             the constructors are quick and, outside Resolume, touch no disk
     ./build/pgtest --ripple --host-clock ms --repeat 3    any check as Resolume clocks and draws it
     ./build/pgtest --bench                 720p through 4K, pane and pyramid
     ./build/pgtest --pipe                  raw premultiplied RGBA frames in, frames out (filming, not a check)
@@ -469,7 +469,7 @@ of it the software renderer.
 - **In Resolume on macOS, only SW Pepper Feed has been driven, and only through
   Arena's REST API** (above): it loads, and its presets list, recall and draw as
   stills. **SW Pepper, the mixer, has never been driven in Resolume on macOS**,
-  and neither plugin has run in Resolume on a GPU. v0.1.1 on Windows:
+  and the mixer has not run in Resolume on a GPU. v0.1.1 on Windows:
   WINDOWS_PENDING.
 - **No frame of SW Pepper's output in Resolume has been captured.** Arena's REST
   API serves no picture of a mixer, so the Windows probe shows it loading,

@@ -829,8 +829,10 @@ x64, Mesa llvmpipe 26.2.0, no GPU — on 2026-11-02.
   1280x768, out 1280x720`, as genlock measured; each is fetched through its own
   MaxUV (`--mixer`).
 - **Not established:** no frame of SW Pepper's output in Arena was captured
-  (Arena's REST serves no mixer picture), so a correct ghost in Resolume is not
-  claimed; the harness's pictures are. Nothing has run in Resolume on a GPU.
+  (the composition snapshot, `/composition/monitors/1/snapshot.jpg`, does show a
+  mixer's picture: proven on penumbra; not yet done here), so a correct ghost in
+  Resolume is not claimed; the harness's pictures are. Only SW Pepper Feed has run
+  in Resolume on a GPU (Arena 7.29 on the Mac, through REST).
 
 **macOS, v0.1.1, Resolume Arena 7.29** (December 2026): SW Pepper Feed only,
 through the preset kit over REST. It loaded; `arena_presets.py check` listed
